@@ -8,7 +8,7 @@ from enum import StrEnum, auto
 
 from sqlalchemy import event
 from sqlmodel import SQLModel, Field, Session, create_engine, select, Relationship
-from dpm.store.models import Blocker, Project, Phase, Task
+from dpm.store.models import Blocker, Note, Project, Phase, Task
 
 log = logging.getLogger(__name__)
 
@@ -404,6 +404,72 @@ class TaskRecord:
         self.save()
 
 
+class NoteRecord:
+    """Wrapper around Note model providing business logic and DB operations."""
+
+    def __init__(self, model_db: "ModelDB", note: Note):
+        self.model_db = model_db
+        self._note = note
+
+    @property
+    def note_id(self):
+        return self._note.id
+
+    @property
+    def title(self):
+        return self._note.title
+
+    @title.setter
+    def title(self, value):
+        self._note.title = value
+
+    @property
+    def body(self):
+        return self._note.body
+
+    @body.setter
+    def body(self, value):
+        self._note.body = value
+
+    @property
+    def created_time(self):
+        return self._note.created_time
+
+    @property
+    def updated_time(self):
+        return self._note.updated_time
+
+    @property
+    def project_id(self):
+        return self._note.project_id
+
+    @property
+    def phase_id(self):
+        return self._note.phase_id
+
+    @property
+    def task_id(self):
+        return self._note.task_id
+
+    def __repr__(self):
+        preview = (self.title or self.body)[:20]
+        return f"note {self.note_id} {preview}"
+
+    def __eq__(self, other):
+        if other and self.note_id:
+            if self.note_id == other.note_id:
+                return True
+        return False
+
+    def save(self):
+        self.model_db.save_note_record(self)
+
+    def delete_from_db(self):
+        if self.note_id is not None:
+            self.model_db.delete_note_record(self)
+            self._note.id = None
+
+
 class ModelDB:
     """SQLModel-based database for task management."""
 
@@ -568,6 +634,7 @@ class ModelDB:
             return record
 
     def delete_task_record(self, record):
+        self._delete_notes_for_task(record.task_id)
         self.sw_model_db.delete_sw_overlay_for_task(record.task_id)
         with Session(self.engine) as session:
             task = session.exec(select(Task).where(Task.id == record.task_id)).first()
@@ -759,6 +826,7 @@ class ModelDB:
         for child in children:
             child.delete_from_db()
 
+        self._delete_notes_for_project(record.project_id)
         self.sw_model_db.delete_sw_overlay_for_project(record.project_id)
         with Session(self.engine) as session:
             project = session.exec(select(Project).where(Project.id == record.project_id)).first()
@@ -917,6 +985,7 @@ class ModelDB:
         return record
 
     def delete_phase_record(self, record):
+        self._delete_notes_for_phase(record.phase_id)
         self.sw_model_db.delete_sw_overlay_for_phase(record.phase_id)
         with Session(self.engine) as session:
             phase = session.exec(select(Phase).where(Phase.id == record.phase_id)).first()
@@ -953,6 +1022,120 @@ class ModelDB:
             session.commit()
             session.refresh(phase)
             return PhaseRecord(self, phase, follows_id)
+
+    # Note methods
+
+    def add_note(self, body: str, title: Optional[str] = None,
+                 project_id: Optional[int] = None,
+                 phase_id: Optional[int] = None,
+                 task_id: Optional[int] = None) -> "NoteRecord":
+        with Session(self.engine) as session:
+            if project_id is not None:
+                proj = session.exec(select(Project).where(Project.id == project_id)).first()
+                if not proj:
+                    raise Exception(f"Invalid project_id: {project_id}")
+            if phase_id is not None:
+                phase = session.exec(select(Phase).where(Phase.id == phase_id)).first()
+                if not phase:
+                    raise Exception(f"Invalid phase_id: {phase_id}")
+            if task_id is not None:
+                task = session.exec(select(Task).where(Task.id == task_id)).first()
+                if not task:
+                    raise Exception(f"Invalid task_id: {task_id}")
+            note = Note(
+                body=body,
+                title=title,
+                project_id=project_id,
+                phase_id=phase_id,
+                task_id=task_id,
+            )
+            session.add(note)
+            session.commit()
+            session.refresh(note)
+            return NoteRecord(self, note)
+
+    def get_note_by_id(self, note_id: int) -> Optional["NoteRecord"]:
+        with Session(self.engine) as session:
+            note = session.exec(select(Note).where(Note.id == note_id)).first()
+            if note:
+                return NoteRecord(self, note)
+            return None
+
+    def get_notes_for_project(self, record: "ProjectRecord") -> list["NoteRecord"]:
+        with Session(self.engine) as session:
+            notes = session.exec(
+                select(Note).where(Note.project_id == record.project_id).order_by(Note.id)
+            ).all()
+            return [NoteRecord(self, n) for n in notes]
+
+    def get_notes_for_phase(self, record: "PhaseRecord") -> list["NoteRecord"]:
+        with Session(self.engine) as session:
+            notes = session.exec(
+                select(Note).where(Note.phase_id == record.phase_id).order_by(Note.id)
+            ).all()
+            return [NoteRecord(self, n) for n in notes]
+
+    def get_notes_for_task(self, record: "TaskRecord") -> list["NoteRecord"]:
+        with Session(self.engine) as session:
+            notes = session.exec(
+                select(Note).where(Note.task_id == record.task_id).order_by(Note.id)
+            ).all()
+            return [NoteRecord(self, n) for n in notes]
+
+    def save_note_record(self, record: "NoteRecord") -> "NoteRecord":
+        with Session(self.engine) as session:
+            if record.note_id is None:
+                note = Note(
+                    body=record.body,
+                    title=record.title,
+                    project_id=record.project_id,
+                    phase_id=record.phase_id,
+                    task_id=record.task_id,
+                )
+                session.add(note)
+                session.commit()
+                session.refresh(note)
+                record._note = note
+            else:
+                note = session.exec(select(Note).where(Note.id == record.note_id)).first()
+                if not note:
+                    raise Exception(f"Note {record.note_id} not found")
+                note.body = record.body
+                note.title = record.title
+                note.updated_time = datetime.now()
+                session.add(note)
+                session.commit()
+                session.refresh(note)
+                record._note = note
+        return record
+
+    def delete_note_record(self, record: "NoteRecord"):
+        with Session(self.engine) as session:
+            note = session.exec(select(Note).where(Note.id == record.note_id)).first()
+            if note:
+                session.delete(note)
+                session.commit()
+
+    def _delete_notes_for_project(self, project_id: int):
+        with Session(self.engine) as session:
+            notes = session.exec(select(Note).where(Note.project_id == project_id)).all()
+            for note in notes:
+                session.delete(note)
+            session.commit()
+
+    def _delete_notes_for_phase(self, phase_id: int):
+        with Session(self.engine) as session:
+            notes = session.exec(select(Note).where(Note.phase_id == phase_id)).all()
+            for note in notes:
+                session.delete(note)
+            session.commit()
+
+    def _delete_notes_for_task(self, task_id: int):
+        with Session(self.engine) as session:
+            notes = session.exec(select(Note).where(Note.task_id == task_id)).all()
+            for note in notes:
+                session.delete(note)
+            session.commit()
 
     def make_backup(self, store_dir, filename):
         otb = ModelDB(store_dir, name_override=filename, autocreate=True)

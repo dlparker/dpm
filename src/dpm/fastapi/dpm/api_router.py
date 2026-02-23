@@ -111,6 +111,33 @@ class TAPFocusResponse(BaseModel):
     task_id: Optional[int] = None
     uuid: str
 
+
+class NoteCreate(BaseModel):
+    body: str
+    title: Optional[str] = None
+    project_id: Optional[int] = None
+    phase_id: Optional[int] = None
+    task_id: Optional[int] = None
+
+
+class NoteUpdate(BaseModel):
+    body: Optional[str] = None
+    title: Optional[str] = None
+
+
+class NoteResponse(BaseModel):
+    note_id: int
+    title: Optional[str]
+    body: str
+    project_id: Optional[int]
+    phase_id: Optional[int]
+    task_id: Optional[int]
+    created_time: Optional[datetime]
+    updated_time: Optional[datetime]
+
+    class Config:
+        from_attributes = True
+
 class PMDBAPIService:
 
     def __init__(self, server, dpm_manager, prefix_tag="pm_api"):
@@ -216,6 +243,35 @@ class PMDBAPIService:
                                    self.list_tasks_blocked_by,
                                    methods=["GET"],
                                    response_model=list[BlockerResponse])
+        self._router.add_api_route("/{domain}/notes/{note_id}",
+                                   self.get_note,
+                                   methods=["GET"],
+                                   response_model=NoteResponse)
+        self._router.add_api_route("/{domain}/notes",
+                                   self.create_note,
+                                   methods=["POST"],
+                                   response_model=NoteResponse,
+                                   status_code=201)
+        self._router.add_api_route("/{domain}/notes/{note_id}",
+                                   self.update_note,
+                                   methods=["PUT"],
+                                   response_model=NoteResponse)
+        self._router.add_api_route("/{domain}/notes/{note_id}",
+                                   self.delete_note,
+                                   methods=["DELETE"],
+                                   status_code=204)
+        self._router.add_api_route("/{domain}/projects/{project_id}/notes",
+                                   self.list_project_notes,
+                                   methods=["GET"],
+                                   response_model=list[NoteResponse])
+        self._router.add_api_route("/{domain}/phases/{phase_id}/notes",
+                                   self.list_phase_notes,
+                                   methods=["GET"],
+                                   response_model=list[NoteResponse])
+        self._router.add_api_route("/{domain}/tasks/{task_id}/notes",
+                                   self.list_task_notes,
+                                   methods=["GET"],
+                                   response_model=list[NoteResponse])
         return self._router
 
     def _get_db(self, domain: str) -> ModelDB:
@@ -615,3 +671,83 @@ class PMDBAPIService:
             name=b.name,
             status=b.status
         ) for b in blocked]
+
+    # ========================================================================
+    # Note endpoints
+    # ========================================================================
+
+    def _note_to_response(self, note) -> NoteResponse:
+        return NoteResponse(
+            note_id=note.note_id,
+            title=note.title,
+            body=note.body,
+            project_id=note.project_id,
+            phase_id=note.phase_id,
+            task_id=note.task_id,
+            created_time=note.created_time,
+            updated_time=note.updated_time,
+        )
+
+    async def get_note(self, domain: str, note_id: int):
+        db = self._get_db(domain)
+        note = db.get_note_by_id(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found")
+        return self._note_to_response(note)
+
+    async def create_note(self, domain: str, data: NoteCreate):
+        db = self._get_db(domain)
+        try:
+            note = db.add_note(
+                body=data.body,
+                title=data.title,
+                project_id=data.project_id,
+                phase_id=data.phase_id,
+                task_id=data.task_id,
+            )
+            return self._note_to_response(note)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    async def update_note(self, domain: str, note_id: int, data: NoteUpdate):
+        db = self._get_db(domain)
+        note = db.get_note_by_id(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found")
+        if data.body is not None:
+            note.body = data.body
+        if data.title is not None:
+            note.title = data.title
+        note.save()
+        return self._note_to_response(note)
+
+    async def delete_note(self, domain: str, note_id: int):
+        db = self._get_db(domain)
+        note = db.get_note_by_id(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found")
+        note.delete_from_db()
+
+    async def list_project_notes(self, domain: str, project_id: int):
+        db = self._get_db(domain)
+        project = db.get_project_by_id(project_id)
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+        notes = db.get_notes_for_project(project)
+        return [self._note_to_response(n) for n in notes]
+
+    async def list_phase_notes(self, domain: str, phase_id: int):
+        db = self._get_db(domain)
+        phase = db.get_phase_by_id(phase_id)
+        if not phase:
+            raise HTTPException(status_code=404, detail="Phase not found")
+        notes = db.get_notes_for_phase(phase)
+        return [self._note_to_response(n) for n in notes]
+
+    async def list_task_notes(self, domain: str, task_id: int):
+        db = self._get_db(domain)
+        task = db.get_task_by_id(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        notes = db.get_notes_for_task(task)
+        return [self._note_to_response(n) for n in notes]

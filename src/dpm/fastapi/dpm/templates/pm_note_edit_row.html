@@ -1,0 +1,29 @@
+<div id="note-{{ note.note_id }}" class="p-3 rounded-lg bg-base-200">
+    <form hx-post="{{ url_for('pm:note-update', domain=domain, note_id=note.note_id) }}"
+          hx-target="#note-{{ note.note_id }}"
+          hx-swap="outerHTML"
+          class="space-y-2">
+        <input type="hidden" name="note_type" value="{{ note_type }}" />
+        <input type="hidden" name="entity_id" value="{{ entity_id }}" />
+        <div class="form-control w-full">
+            <input type="text"
+                   name="title"
+                   value="{{ note.title or '' }}"
+                   placeholder="Title (optional)"
+                   class="input input-bordered input-sm w-full" />
+        </div>
+        <div class="form-control w-full">
+            <textarea name="body"
+                      class="textarea textarea-bordered w-full h-20"
+                      required>{{ note.body }}</textarea>
+        </div>
+        <div class="flex gap-2">
+            <button type="submit" class="btn btn-primary btn-xs">Save</button>
+            <button type="button"
+                    hx-get="{{ url_for('pm:note-view', domain=domain, note_id=note.note_id) }}?note_type={{ note_type }}&entity_id={{ entity_id }}"
+                    hx-target="#note-{{ note.note_id }}"
+                    hx-swap="outerHTML"
+                    class="btn btn-ghost btn-xs">Cancel</button>
+        </div>
+    </form>
+</div>

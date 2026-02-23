@@ -1,18 +1,10 @@
 
-
+* Free form documents 
 We want to add a feature to the DPM project where you can save
 documents and document fragments, which we'll just call notes.  Both
-the notes and the full documents should be storable in various
-formats, text, org, markdown, and PDF.  Any notes that are created
-should be collected into a unfiled document, a document called
-unfiled.
+the notes and the full documents should be plain text.
 
-So, the note structure should have an optional title. And if the title
-is not present, it should default, property for the title should
-default to the first eight words of the note.  So, whenever notes are
-included in a document, which is always all notes must be included in
-a document, the document will have a line that is the title of the
-note.
+The note structure should have an optional title. 
 
 The UI will make it possible to link through to the individual
 notes or show them intact and in whole. This will only work if all the

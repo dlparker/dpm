@@ -1,0 +1,9 @@
+{% if notes %}
+<ul class="space-y-2">
+    {% for note in notes %}
+    {% include "pm_note_row.html" %}
+    {% endfor %}
+</ul>
+{% else %}
+<p class="text-base-content/50 italic text-sm">No notes yet.</p>
+{% endif %}
