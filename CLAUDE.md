@@ -36,6 +36,8 @@ Package management uses **uv**. Build system is **hatchling**.
 
 The FastAPI components are split into `dpm/` and `standalone/` under `src/dpm/fastapi/`. This is intentional — the `dpm/` routers (API + UI) are designed to be embedded as a component in a larger FastAPI application alongside other components. The `standalone/` routers provide the home page and base templates only needed when DPM runs as its own server. `DPMServer` in `server.py` wires both together for standalone use.
 
+NOTE!: no elements that are required in the `dpm/` or `sw/` subtrees of the fastapi source should rely on any element in the `standalone/` subtree since the later is not used when the dpm components are embedded in the external code. Pay attention to this as you have made this error before.
+
 The `ServerOps` protocol in `ops.py` defines the interface that routers expect from their host server (currently just `templates: Jinja2Blocks`). This allows the dpm routers to work with any server that satisfies the protocol.
 
 ### Store layer: Models → Wrappers → Domains
