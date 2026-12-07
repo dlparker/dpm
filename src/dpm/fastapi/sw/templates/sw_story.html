@@ -65,7 +65,7 @@
     {% if story.description %}
     <div class="mb-6">
         <h2 class="text-sm font-medium text-base-content/60 mb-1">Description</h2>
-        <p class="text-base-content">{{ story.description }}</p>
+        <div class="md-content text-base-content">{{ story.description|markdown }}</div>
     </div>
     {% endif %}
 

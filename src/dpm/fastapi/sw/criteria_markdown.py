@@ -4,6 +4,7 @@ Shared by the SW REST API and the SW UI so neither depends on the other being mo
 """
 from typing import Optional
 
+from dpm.markdown_text import shift_headings
 from dpm.store.wrappers import ModelDB
 from dpm.store.sw_models import CriterionStatus
 from dpm.store.sw_wrappers import CriterionRecord
@@ -46,7 +47,7 @@ def task_criteria_markdown(db: ModelDB, domain: str, task_id: int) -> Optional[s
         header += f"  \nGuardrail: {swtask.guardrail_type}"
     lines = [header, ""]
     if task.description:
-        lines += [task.description, ""]
+        lines += [shift_headings(task.description, 3).strip(), ""]
     lines += ["## Acceptance criteria for this task", ""]
     lines += criteria_markdown_lines(sw.get_criteria_for_task(task_id))
     lines.append("")
@@ -55,7 +56,7 @@ def task_criteria_markdown(db: ModelDB, domain: str, task_id: int) -> Optional[s
         if story:
             lines += [f"## Context: story S{story.phase_id}: {story.name}", ""]
             if story.description:
-                lines += [story.description, ""]
+                lines += [shift_headings(story.description, 3).strip(), ""]
             lines += ["Story acceptance criteria (verified at story level):", ""]
             lines += criteria_markdown_lines(story.criteria)
             lines.append("")
@@ -76,7 +77,7 @@ def phase_criteria_markdown(db: ModelDB, domain: str, phase_id: int) -> Optional
         header += f"\n\nStatus: {story.status}  \nGuardrail: {story.guardrail_type}"
     lines = [header, ""]
     if phase.description:
-        lines += [phase.description, ""]
+        lines += [shift_headings(phase.description, 3).strip(), ""]
     lines += ["## Acceptance criteria for this story", ""]
     lines += criteria_markdown_lines(sw.get_criteria_for_phase(phase_id))
     lines += ["", "## Tasks", ""]

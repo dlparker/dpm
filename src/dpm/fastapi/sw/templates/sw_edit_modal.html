@@ -37,8 +37,8 @@
                 </label>
                 <textarea id="sw-edit-description"
                           name="description"
-                          class="textarea textarea-bordered w-full h-24"
-                          rows="3">{{ item_description }}</textarea>
+                          placeholder="Markdown supported"
+                          class="textarea textarea-bordered w-full h-48 font-mono text-sm">{{ item_description }}</textarea>
             </div>
 
             {% if parent_options is defined and parent_options is not none %}

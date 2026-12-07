@@ -59,7 +59,7 @@
 
 {% if phase.description %}
 <div class="px-2 pb-2">
-    <p class="text-base-content/70">{{ phase.description }}</p>
+    <div class="md-content text-base-content/70">{{ phase.description|markdown }}</div>
 </div>
 {% endif %}
 

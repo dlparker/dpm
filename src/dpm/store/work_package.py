@@ -17,6 +17,7 @@ from typing import Optional
 
 from sqlmodel import Session, select
 
+from dpm.markdown_text import shift_headings
 from dpm.store.wrappers import ModelDB, TaskRecord
 from dpm.store.sw_models import (CRITERIA_REQUIRED_GUARDRAILS, CriterionStatus, GuardrailType,
                                   WorkPackageLog)
@@ -88,8 +89,14 @@ def _criteria_lines(criteria: list[CriterionRecord]) -> list[str]:
     return lines
 
 
+DESCRIPTION_TOP_LEVEL = 4
+"""Descriptions sit under ### item headings, so their headings start at ####."""
+
+
 def _indent(text: Optional[str]) -> list[str]:
-    return [text.strip(), ""] if text and text.strip() else []
+    if not text or not text.strip():
+        return []
+    return [shift_headings(text, DESCRIPTION_TOP_LEVEL).strip(), ""]
 
 
 def _story_order(db: ModelDB, story_id: int, task_ids: list[int]) -> list[int]:

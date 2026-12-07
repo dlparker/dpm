@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.datastructures import UploadFile
 
+from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.store.domains import DPMManager
 from dpm.store.sw_models import CriterionStatus, VerifyMethod
@@ -35,6 +36,7 @@ class SWReportRouter:
         self.server = server
         self.dpm_manager = dpm_manager
         self.templates = server.templates
+        install_filters(self.templates)
 
     def _db(self, domain: str) -> ModelDB:
         return self.dpm_manager.get_db_for_domain(domain)

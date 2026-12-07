@@ -6,6 +6,7 @@ import logging
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, Response
 
+from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.store.domains import DPMManager
 from dpm.store.sw_models import CRITERIA_REQUIRED_GUARDRAILS
@@ -21,6 +22,7 @@ class SWKanbanRouter:
         self.server = server
         self.dpm_manager = dpm_manager
         self.templates = server.templates
+        install_filters(self.templates)
 
     def _get_sw_db(self, domain: str) -> SWModelDB:
         return self.dpm_manager.get_db_for_domain(domain).sw_model_db

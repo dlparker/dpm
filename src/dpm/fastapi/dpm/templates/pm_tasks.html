@@ -20,7 +20,7 @@
         <span>{{ task.name }}</span>
 
         {% if task.description %}
-        <span class="text-base-content/50 text-sm truncate max-w-xs">- {{ task.description }}</span>
+        <span class="text-base-content/50 text-sm truncate max-w-xs">- {{ task.description|md_summary }}</span>
         {% endif %}
 
         <span class="ml-auto flex items-center gap-1">

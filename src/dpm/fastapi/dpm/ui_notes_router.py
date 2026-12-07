@@ -5,6 +5,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from typing import Optional
 
+from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.store.wrappers import ModelDB
 from dpm.store.domains import DPMManager
@@ -19,6 +20,7 @@ class PMDBNotesRouter:
         self.server = server
         self.dpm_manager = dpm_manager
         self.templates = server.templates
+        install_filters(self.templates)
 
     def _get_db(self, domain: str) -> ModelDB:
         return self.dpm_manager.get_db_for_domain(domain)

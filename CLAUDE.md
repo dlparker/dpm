@@ -31,6 +31,8 @@ uvicorn dpm.fastapi.server:app
 dpm tree [--all]                              # epics > stories > tasks with ids and AC counts
 dpm export -s S12 | -t T41,T42 [-x T38] [-g GOAL] [--out-of-scope TEXT] [--notes] [--force] [-o FILE]
 dpm review REPORT.md [--apply] [-m MODEL] [--accept C12,C14]
+dpm describe E5 notes.org [--drop-title]     # set a description from org (via pandoc) or .md; '-' = stdin
+dpm describe T41 [--to org]                   # print a description (as markdown, or converted to org)
 ```
 
 Package management uses **uv**. Build system is **hatchling**.
@@ -73,6 +75,10 @@ Three tiers in `src/dpm/store/`:
 - Reopen rules: changing a criterion of a Done item, or adding an unfinished task to a Done story, sets it back to `Doing`. Editing criterion text clears its verification.
 - `Story.status` is a real column, using the same values as `Task.status` (`ToDo`, `Doing`, `Done`).
 - `verified_by` conventions: `human:ui`, and `llm:<model> (accepted by human:ui|human:cli)` for imported LLM results.
+
+### Descriptions are markdown (`src/dpm/markdown_text.py`)
+
+Project, phase and task descriptions are stored as GitHub-flavored markdown. They're usually written in org mode and converted with pandoc (`dpm describe`); the org source is not stored. Templates use `|markdown` for full rendering (headings shifted so the shallowest is `<h3>`, raw HTML escaped, unsafe links refused) and `|md_summary` for one-line previews in lists. Every DPM router installs these filters on the host's template environment (`fastapi/filters.py`), so embedding apps need no setup. Styles for rendered descriptions live in `dpm/templates/_markdown_styles.html`, included by `pm_sb_base.html`. Markdown exports (work packages, criteria `prompt.md`) shift description headings below their own section headings with `shift_headings()`.
 
 ### LLM work packages (`store/work_package.py`, `store/work_report.py`)
 

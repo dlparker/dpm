@@ -4,6 +4,7 @@ import logging
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
+from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.fastapi.sw.criteria_markdown import task_criteria_markdown, phase_criteria_markdown
 from dpm.store.domains import DPMManager
@@ -24,6 +25,7 @@ class SWCriteriaRouter:
         self.server = server
         self.dpm_manager = dpm_manager
         self.templates = server.templates
+        install_filters(self.templates)
 
     def _get_sw_db(self, domain: str) -> SWModelDB:
         return self.dpm_manager.get_db_for_domain(domain).sw_model_db

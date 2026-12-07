@@ -3,6 +3,7 @@
     dpm tree [-d DOMAIN] [--all]
     dpm export [-d DOMAIN] --story ID | --task ID [...] [-o FILE]
     dpm review REPORT.md [--model NAME] [--apply] [--accept IDS]
+    dpm describe ITEM [FILE|-] [--from org|markdown] [--drop-title] [--to org]
 
 The config file comes from --config or $DPM_CONFIG.  If --domain is omitted and
 the config has exactly one software-mode domain, that domain is used.
@@ -13,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from dpm.markdown_text import (ConversionError, drop_title, markdown_to_org,
+                               org_to_markdown)
 from dpm.store.domains import DomainCatalog, DomainMode, PMDBDomain
 from dpm.store.sw_models import CRITERIA_REQUIRED_GUARDRAILS
 from dpm.store.work_package import (PackageEmpty, PackageNotReady, WorkPackageSpec,
@@ -27,7 +30,8 @@ class UsageError(Exception):
     """User-reportable problem with arguments or config."""
 
 
-def resolve_domain(config: Optional[Path], domain: Optional[str]) -> PMDBDomain:
+def resolve_domain(config: Optional[Path], domain: Optional[str],
+                   software_only: bool = True) -> PMDBDomain:
     if config is None:
         env = os.environ.get("DPM_CONFIG")
         if not env:
@@ -46,7 +50,7 @@ def resolve_domain(config: Optional[Path], domain: Optional[str]) -> PMDBDomain:
             raise UsageError("pass --domain; software domains are: "
                              + (", ".join(d.name for d in sw) or "(none)"))
         found = sw[0]
-    if found.domain_mode != DomainMode.SOFTWARE:
+    if software_only and found.domain_mode != DomainMode.SOFTWARE:
         raise UsageError(f"domain '{found.name}' is not a software-mode domain")
     return found
 
@@ -140,6 +144,54 @@ def cmd_review(domain: PMDBDomain, path: Path, model: Optional[str], apply: bool
     return 0
 
 
+def _describe_target(db, item: str):
+    """T<id> task, S<id> story/phase, E<id> or P<id> project (as `dpm tree` prints)."""
+    kind, num = item[:1].upper(), item[1:]
+    if kind not in "TSEP" or not num.isdigit():
+        raise UsageError(f"bad item '{item}': use T<id> (task), S<id> (story/phase) "
+                         "or E<id>/P<id> (epic or other project), as shown by `dpm tree`")
+    ident = int(num)
+    if kind == "T":
+        record = db.get_task_by_id(ident)
+    elif kind == "S":
+        record = db.get_phase_by_id(ident)
+    else:
+        record = db.get_project_by_id(ident)
+    if record is None:
+        raise UsageError(f"no item {item.upper()}")
+    return record
+
+
+def cmd_describe(domain: PMDBDomain, item: str, source: Optional[str], fmt: Optional[str],
+                 strip_title: bool, to: Optional[str], out, err) -> int:
+    record = _describe_target(domain.db, item)
+    label = f"{item.upper()} '{record.name}'"
+    if source is None:
+        text = record.description or ""
+        print(markdown_to_org(text) if to == "org" and text else text, file=out, end="")
+        return 0
+    if to:
+        raise UsageError("--to is for printing; omit FILE to print the description")
+    if source == "-":
+        text = sys.stdin.read()
+    else:
+        path = Path(source)
+        if not path.exists():
+            raise UsageError(f"file {path} not found")
+        text = path.read_text()
+        if fmt is None and path.suffix.lower() == ".org":
+            fmt = "org"
+    md = org_to_markdown(text) if fmt == "org" else text
+    if strip_title:
+        md = drop_title(md)
+    md = md.strip() + "\n" if md.strip() else ""
+    record.description = md
+    record.save()
+    print(f"{label}: description {'set' if md else 'cleared'} "
+          f"({len(md.splitlines())} lines of markdown)", file=err)
+    return 0
+
+
 def _ids(values: list[str]) -> list[int]:
     """Accept 12, T12, S12 and comma lists."""
     out = []
@@ -176,6 +228,16 @@ def build_parser() -> argparse.ArgumentParser:
                      help="export even if required criteria are missing")
     exp.add_argument("-o", "--output", type=Path, help="write to file instead of stdout")
 
+    desc = sub.add_parser("describe", help="set or print an item's markdown description")
+    desc.add_argument("item", help="T<id> task, S<id> story/phase, E<id>/P<id> epic or project")
+    desc.add_argument("file", nargs="?",
+                      help="org or markdown file ('-' for stdin); omit to print the description")
+    desc.add_argument("-f", "--from", dest="fmt", choices=["org", "markdown"],
+                      help="input format (default: org for .org files, else markdown)")
+    desc.add_argument("--drop-title", action="store_true",
+                      help="remove a leading heading, e.g. an org subtree's headline")
+    desc.add_argument("--to", choices=["org"], help="print the description converted to org")
+
     rev = sub.add_parser("review", help="review (and optionally apply) a report from an LLM")
     rev.add_argument("report", type=Path, help="report markdown file")
     rev.add_argument("-m", "--model", help="model that wrote the report (default: last used)")
@@ -188,7 +250,11 @@ def build_parser() -> argparse.ArgumentParser:
 def run(argv: Optional[list[str]] = None, out=sys.stdout, err=sys.stderr) -> int:
     args = build_parser().parse_args(argv)
     try:
-        domain = resolve_domain(args.config, args.domain)
+        domain = resolve_domain(args.config, args.domain,
+                                software_only=args.command != "describe")
+        if args.command == "describe":
+            return cmd_describe(domain, args.item, args.file, args.fmt, args.drop_title,
+                                args.to, out, err)
         if args.command == "tree":
             cmd_tree(domain, args.all, out)
             return 0
@@ -205,7 +271,7 @@ def run(argv: Optional[list[str]] = None, out=sys.stdout, err=sys.stderr) -> int
         if not spec.task_ids and not spec.story_ids:
             raise UsageError("export needs at least one --story or --task")
         package = export_work_package(domain.db, domain.name, spec)
-    except (UsageError, PackageEmpty, ReportApplyError) as e:
+    except (UsageError, PackageEmpty, ReportApplyError, ConversionError) as e:
         print(f"dpm: {e}", file=err)
         return 2
     except PackageNotReady as e:

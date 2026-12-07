@@ -42,7 +42,7 @@
                 <a href="{{ url_for('sw:vision', domain=domain, vision_id=vision.vision_id) }}"
                    class="link link-hover font-medium">{{ vision.name }}</a>
                 {% if vision.description %}
-                <span class="text-base-content/50 text-sm truncate max-w-xs">- {{ vision.description }}</span>
+                <span class="text-base-content/50 text-sm truncate max-w-xs">- {{ vision.description|md_summary }}</span>
                 {% endif %}
             </li>
             {% endfor %}
