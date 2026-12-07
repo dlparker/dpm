@@ -5,6 +5,7 @@ import uuid
 import time
 import json
 import logging
+from typing import Optional
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -28,6 +29,7 @@ from dpm.fastapi.sw.ui_criteria_router import SWCriteriaRouter
 from dpm.fastapi.sw.ui_report_router import SWReportRouter
 from dpm.fastapi.sw.ui_kanban_router import SWKanbanRouter
 from dpm.fastapi.standalone.ui_router import UIRouter
+from dpm.fastapi.standalone.api_router import TAPAPIService, TAPFocus
 
 logger = logging.getLogger("dpm fastapi server")
 
@@ -69,6 +71,8 @@ class DPMServer(ServerOps):
         self.sw_criteria_router = SWCriteriaRouter(self, self.dpm_manager)
         self.sw_report_router = SWReportRouter(self, self.dpm_manager)
         self.main_router = UIRouter(self, self.dpm_manager)
+        self.tap_service = TAPAPIService(self, self.dpm_manager)
+        self.tap_focus: Optional[TAPFocus] = None
         self.title = "DPM"
         self.description = "Task management "
         self.api_version =  "0.1.0"
@@ -87,7 +91,7 @@ class DPMServer(ServerOps):
         self.app.include_router(self.pmui_router.become_router())
         self.app.include_router(self.pmdb_service.become_router(), prefix="/api")
         self.app.include_router(self.sw_api_service.become_router(), prefix="/api")
-        self.tap_focus = None
+        self.app.include_router(self.tap_service.become_router(), prefix="/tap/api")
 
     async def shutdown(self):
         await self.dpm_manager.shutdown()

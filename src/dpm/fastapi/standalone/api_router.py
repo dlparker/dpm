@@ -1,52 +1,62 @@
-from pathlib import Path
-from typing import Optional
-from datetime import datetime
+"""Talk And Point (TAP) focus API for standalone DPM.
 
-from fastapi import APIRouter, HTTPException
+TAP lets the voice side of the assistant (Gibbon) learn which task the user is
+looking at, so spoken commands like "mark this done" have a target. VBoss has
+its own copy of this service; this one serves DPM when it runs on its own.
+"""
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Optional
+
+from fastapi import APIRouter
 from pydantic import BaseModel
+
+from dpm.store.domains import DPMManager
+
+
+@dataclass
+class TAPFocus:
+    state: dict = field(default_factory=dict)
+    focus_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    create_time: float = field(default_factory=time.time)
 
 
 class TAPFocusResponse(BaseModel):
     task_id: Optional[int] = None
     uuid: str
 
+
 class TAPAPIService:
 
-    def __init__(self, server, prefix_tag="tap_api"):
+    def __init__(self, server, dpm_manager: DPMManager, prefix_tag="tap_api"):
         self.server = server
+        self.dpm_manager = dpm_manager
         self.prefix_tag = prefix_tag
-        self.domain_catalog = server.domain_catalog
         self._router = APIRouter(tags=[prefix_tag])
 
     def become_router(self) -> APIRouter:
         """Return a router with all routes bound to this instance."""
-        self._router.add_api_route("/tap_focus/set_task", self.set_tap_task, methods=["GET"], response_model=TAPFocusResponse)
-        self._router.add_api_route("/tap_focus", self.get_tap_focus, methods=["GET"], response_model=TAPFocusResponse)
+        self._router.add_api_route("/tap_focus/set_task", self.set_tap_task, methods=["GET"],
+                                   response_model=TAPFocusResponse)
+        self._router.add_api_route("/tap_focus", self.get_tap_focus, methods=["GET"],
+                                   response_model=TAPFocusResponse)
         return self._router
 
-    async def get_tap_focus(self):
-        from dpm.fastapi.server import TAPFocus
-        if self.server.tap_focus is None:
-            domain = next(iter(self.domain_catalog.pmdb_domains))
-            db = self.domain_catalog.pmdb_domains[domain].db
-            f_dict = dict(domain=domain, url_name="pm:", task_id=1)
-            focus = self.server.tap_focus = TAPFocus(state=f_dict)
-        else:
-            focus = self.server.tap_focus
-            db = self.domain_catalog.pmdb_domains[focus.state['domain']].db
-        return TAPFocusResponse(task_id=self.server.tap_focus.state['task_id'],
-                                uuid=self.server.tap_focus.focus_id)
+    def _focus(self, task_id: int) -> TAPFocus:
+        """The current focus, created on the default domain if there is none yet."""
+        focus: Optional[TAPFocus] = self.server.tap_focus
+        if focus is None:
+            domain = self.dpm_manager.get_default_domain()
+            focus = self.server.tap_focus = TAPFocus(
+                state=dict(domain=domain, url_name="pm:", task_id=task_id))
+        return focus
 
-    async def set_tap_task(self, task_id:int):
-        from dpm.fastapi.server import TAPFocus
-        if self.server.tap_focus is None:
-            db = self.domain_catalog.pmdb_domains[domain].db
-            f_dict = dict(domain=domain, url_name="pm:", task_id=task_id)
-            focus = self.server.tap_focus = TAPFocus(state=f_dict)
-        else:
-            focus = self.server.tap_focus
-            focus.state['task_id'] = task_id
-            db = self.domain_catalog.pmdb_domains[focus.state['domain']].db
-        return TAPFocusResponse(task_id=self.server.tap_focus.state['task_id'],
-                                uuid=self.server.tap_focus.focus_id)
+    async def get_tap_focus(self) -> TAPFocusResponse:
+        focus = self._focus(task_id=1)
+        return TAPFocusResponse(task_id=focus.state['task_id'], uuid=focus.focus_id)
 
+    async def set_tap_task(self, task_id: int) -> TAPFocusResponse:
+        focus = self._focus(task_id=task_id)
+        focus.state['task_id'] = task_id
+        return TAPFocusResponse(task_id=focus.state['task_id'], uuid=focus.focus_id)
