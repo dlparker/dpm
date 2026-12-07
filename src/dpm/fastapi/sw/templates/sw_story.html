@@ -9,6 +9,7 @@
     <div class="flex items-center gap-2 mb-6">
         <span class="badge badge-warning">Story</span>
         <h1 class="text-2xl font-bold">{{ story.name }}</h1>
+        {% if story.status == 'Done' %}<span class="badge badge-success">Done</span>{% elif story.status == 'Doing' %}<span class="badge badge-warning">Doing</span>{% else %}<span class="badge badge-ghost">{{ story.status }}</span>{% endif %}
         {% set gt = story.guardrail_type %}
         {% if gt.value == 'production' %}
         <span class="badge badge-success badge-xs">production</span>
@@ -67,6 +68,14 @@
         <p class="text-base-content">{{ story.description }}</p>
     </div>
     {% endif %}
+
+    <!-- Acceptance criteria -->
+    <div class="mb-6"
+         hx-get="{{ url_for('sw:criteria-panel', domain=domain, owner_type='story', owner_id=story.phase_id) }}"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <span class="loading loading-spinner loading-sm"></span>
+    </div>
 
     <!-- Tasks -->
     <div class="mb-6">

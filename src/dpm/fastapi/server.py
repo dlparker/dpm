@@ -23,6 +23,8 @@ from dpm.fastapi.dpm.ui_crud_router import PMDBCrudRouter
 from dpm.fastapi.dpm.ui_kanban_router import PMDBKanbanRouter
 from dpm.fastapi.dpm.ui_notes_router import PMDBNotesRouter
 from dpm.fastapi.sw.ui_router import SWUIRouter
+from dpm.fastapi.sw.api_router import SWAPIService
+from dpm.fastapi.sw.ui_criteria_router import SWCriteriaRouter
 from dpm.fastapi.sw.ui_kanban_router import SWKanbanRouter
 from dpm.fastapi.standalone.ui_router import UIRouter
 
@@ -56,12 +58,14 @@ class DPMServer(ServerOps):
         #self.templates = Jinja2Templates(env=env)
         self.templates = Jinja2Blocks(env=env)
         self.pmdb_service = PMDBAPIService(self, self.dpm_manager)
+        self.sw_api_service = SWAPIService(self, self.dpm_manager)
         self.pmui_router = PMDBUIRouter(self, self.dpm_manager)
         self.pmui_crud_router = PMDBCrudRouter(self, self.dpm_manager)
         self.pmui_kanban_router = PMDBKanbanRouter(self, self.dpm_manager)
         self.pmui_notes_router = PMDBNotesRouter(self, self.dpm_manager)
         self.sw_ui_router = SWUIRouter(self, self.dpm_manager)
         self.sw_kanban_router = SWKanbanRouter(self, self.dpm_manager)
+        self.sw_criteria_router = SWCriteriaRouter(self, self.dpm_manager)
         self.main_router = UIRouter(self, self.dpm_manager)
         self.title = "DPM"
         self.description = "Task management "
@@ -75,9 +79,11 @@ class DPMServer(ServerOps):
         self.app.include_router(self.pmui_kanban_router.become_router())
         self.app.include_router(self.pmui_notes_router.become_router())
         self.app.include_router(self.sw_kanban_router.become_router())
+        self.app.include_router(self.sw_criteria_router.become_router())
         self.app.include_router(self.sw_ui_router.become_router())
         self.app.include_router(self.pmui_router.become_router())
         self.app.include_router(self.pmdb_service.become_router(), prefix="/api")
+        self.app.include_router(self.sw_api_service.become_router(), prefix="/api")
         self.tap_focus = None
 
     async def shutdown(self):

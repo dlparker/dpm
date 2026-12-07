@@ -1,9 +1,151 @@
+from datetime import datetime
 from typing import Optional
-from sqlmodel import Session, select
+from sqlmodel import Session, select, func
 from dpm.store.sw_models import GuardrailType, Vision, Subsystem, Deliverable, Epic, Story, SWTask
+from dpm.store.sw_models import (Criterion, CriterionStatus, VerifyMethod,
+                                 CRITERIA_REQUIRED_GUARDRAILS)
 from dpm.store.models import Project, Phase, Task
 from dpm.store.domains import PMDBDomain
 from dpm.store.wrappers import  ModelDB, ProjectRecord, PhaseRecord, TaskRecord
+
+
+class CriteriaUnmet(Exception):
+    """Raised when an item is marked done but its acceptance criteria do not allow it.
+    This is a user-reportable condition: callers (API/UI) should catch it and show
+    the message and the open criteria."""
+
+    def __init__(self, message: str, open_criteria: list["CriterionRecord"]):
+        super().__init__(message)
+        self.open_criteria = open_criteria
+
+
+class CriterionRecord:
+    """Wrapper around Criterion model. Status changes go through verify()/reset()
+    so that verification metadata stays consistent."""
+
+    def __init__(self, model_db: ModelDB, criterion: Criterion):
+        self.model_db = model_db
+        self._criterion = criterion
+
+    @property
+    def criterion_id(self) -> Optional[int]:
+        return self._criterion.id
+
+    @property
+    def text(self) -> str:
+        return self._criterion.text
+
+    @text.setter
+    def text(self, value: str):
+        self._criterion.text = value
+
+    @property
+    def position(self) -> float:
+        return self._criterion.position
+
+    @position.setter
+    def position(self, value: float):
+        self._criterion.position = value
+
+    @property
+    def status(self) -> CriterionStatus:
+        return self._criterion.status
+
+    @property
+    def method(self) -> Optional[VerifyMethod]:
+        return self._criterion.method
+
+    @property
+    def evidence(self) -> Optional[str]:
+        return self._criterion.evidence
+
+    @property
+    def verified_by(self) -> Optional[str]:
+        return self._criterion.verified_by
+
+    @property
+    def verified_time(self) -> Optional[datetime]:
+        return self._criterion.verified_time
+
+    @property
+    def created_time(self) -> Optional[datetime]:
+        return self._criterion.created_time
+
+    @property
+    def updated_time(self) -> Optional[datetime]:
+        return self._criterion.updated_time
+
+    @property
+    def task_id(self) -> Optional[int]:
+        return self._criterion.task_id
+
+    @property
+    def phase_id(self) -> Optional[int]:
+        return self._criterion.phase_id
+
+    @property
+    def project_id(self) -> Optional[int]:
+        return self._criterion.project_id
+
+    @property
+    def is_satisfied(self) -> bool:
+        return self.status in (CriterionStatus.PASS, CriterionStatus.WAIVED)
+
+    def verify(self, status: CriterionStatus,
+               method: Optional[VerifyMethod] = None,
+               evidence: Optional[str] = None,
+               verified_by: Optional[str] = None) -> "CriterionRecord":
+        """Record a verification result. WAIVED requires evidence (the reason)."""
+        if status == CriterionStatus.PENDING:
+            raise Exception("use reset() to return a criterion to pending")
+        if status == CriterionStatus.WAIVED and not evidence:
+            raise Exception("waiving a criterion requires evidence giving the reason")
+        self._criterion.status = status
+        self._criterion.method = method
+        self._criterion.evidence = evidence
+        self._criterion.verified_by = verified_by
+        self._criterion.verified_time = datetime.now()
+        return self.save()
+
+    def reset(self) -> "CriterionRecord":
+        _clear_verification(self._criterion)
+        return self.save()
+
+    def __repr__(self):
+        return f"criterion {self.criterion_id} [{self.status}] {self.text[:30]}"
+
+    def __eq__(self, other):
+        if other and self.criterion_id:
+            if self.criterion_id == other.criterion_id:
+                return True
+        return False
+
+    def save(self) -> "CriterionRecord":
+        return self.model_db.sw_model_db.save_criterion_record(self)
+
+    def delete_from_db(self):
+        if self.criterion_id is not None:
+            self.model_db.sw_model_db.delete_criterion_record(self)
+            self._criterion.id = None
+
+
+def _clear_verification(criterion: Criterion):
+    criterion.status = CriterionStatus.PENDING
+    criterion.method = None
+    criterion.evidence = None
+    criterion.verified_by = None
+    criterion.verified_time = None
+
+
+def _criteria_block_reason(criteria: list[CriterionRecord],
+                           guardrail_type: Optional[GuardrailType]) -> Optional[str]:
+    """Return why these criteria prevent completion, or None if they don't."""
+    open_items = [c for c in criteria if not c.is_satisfied]
+    if open_items:
+        return f"{len(open_items)} of {len(criteria)} acceptance criteria not passed or waived"
+    if not criteria and guardrail_type in CRITERIA_REQUIRED_GUARDRAILS:
+        return f"{guardrail_type} items require at least one acceptance criterion"
+    return None
 
 
 class VisionRecord(ProjectRecord):
@@ -93,12 +235,53 @@ class StoryRecord(PhaseRecord):
     def guardrail_type(self, value: GuardrailType):
         self._story.guardrail_type = value
 
+    @property
+    def criteria(self) -> list[CriterionRecord]:
+        return self.model_db.sw_model_db.get_criteria_for_phase(self.phase_id)
+
+    def add_criterion(self, text: str, position: Optional[float] = None) -> CriterionRecord:
+        return self.model_db.sw_model_db.add_criterion(text, phase_id=self.phase_id, position=position)
+
+    @property
+    def status(self) -> str:
+        return self._story.status
+
+    @status.setter
+    def status(self, value: str):
+        if value not in self.model_db.valid_status_values:
+            raise Exception(f"Status not valid: {value}")
+        self._story.status = value
+
+    @property
+    def completion_block_reason(self) -> Optional[str]:
+        """None if the story may be marked Done, otherwise why not. That requires
+        all its tasks Done and its own criteria satisfied (subject to the
+        guardrail rule requiring at least one criterion)."""
+        tasks = self.model_db.get_tasks_by_phase_id(self.phase_id)
+        not_done = [t for t in tasks if t.status != 'Done']
+        if not_done:
+            return f"{len(not_done)} of {len(tasks)} tasks not done"
+        return _criteria_block_reason(self.criteria, self.guardrail_type)
+
+    @property
+    def can_complete(self) -> bool:
+        return self.completion_block_reason is None
+
     def save(self):
+        with Session(self.model_db.engine) as session:
+            stored = session.exec(select(Story).where(Story.id == self._story.id)).first()
+            was_done = stored is not None and stored.status == 'Done'
+        if self._story.status == 'Done' and not was_done:
+            reason = self.completion_block_reason
+            if reason:
+                raise CriteriaUnmet(f"cannot mark story '{self.name}' Done: {reason}",
+                                    [c for c in self.criteria if not c.is_satisfied])
         result = super().save()
         with Session(self.model_db.engine) as session:
             story = session.exec(select(Story).where(Story.id == self._story.id)).first()
             if story:
                 story.guardrail_type = self._story.guardrail_type
+                story.status = self._story.status
                 session.add(story)
                 session.commit()
                 session.refresh(story)
@@ -123,6 +306,18 @@ class SWTaskRecord(TaskRecord):
     def guardrail_type(self, value: GuardrailType):
         self._swtask.guardrail_type = value
 
+    @property
+    def criteria(self) -> list[CriterionRecord]:
+        return self.model_db.sw_model_db.get_criteria_for_task(self.task_id)
+
+    def add_criterion(self, text: str, position: Optional[float] = None) -> CriterionRecord:
+        return self.model_db.sw_model_db.add_criterion(text, task_id=self.task_id, position=position)
+
+    @property
+    def completion_block_reason(self) -> Optional[str]:
+        """None if the task may be marked Done, otherwise why not."""
+        return self.model_db.sw_model_db._task_block_reason(self.task_id)[0] # type: ignore
+
     def save(self):
         result = super().save()
         with Session(self.model_db.engine) as session:
@@ -138,8 +333,47 @@ class SWTaskRecord(TaskRecord):
 
 class SWModelDB:
 
+    # Status an item drops back to when a criterion change means it is no longer done
+    reopen_status = 'Doing'
+
     def __init__(self, model_db: ModelDB):
         self.model_db = model_db
+
+    def migrate(self):
+        """Add columns that create_all() won't add to tables in existing databases."""
+        with self.model_db.engine.connect() as conn: # type: ignore
+            cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(story)")]
+            if "status" not in cols:
+                conn.exec_driver_sql("ALTER TABLE story ADD COLUMN status VARCHAR NOT NULL DEFAULT 'ToDo'")
+                conn.commit()
+            # SWModelDB.add_task used to create tasks as 'Todo'; the canonical value is 'ToDo'
+            result = conn.exec_driver_sql("UPDATE task SET status = 'ToDo' WHERE status = 'Todo'")
+            if result.rowcount:
+                conn.commit()
+
+    # --- Reopen on change ---
+
+    def reopen_story_for_phase(self, phase_id: int):
+        """If the story is Done, drop it back to the reopen status."""
+        with Session(self.model_db.engine) as session:
+            story = session.exec(select(Story).where(Story.phase_id == phase_id)).first()
+            if story and story.status == 'Done':
+                story.status = self.reopen_status
+                session.add(story)
+                session.commit()
+
+    def _recheck_owner(self, task_id: Optional[int], phase_id: Optional[int]):
+        """After a criterion change, reopen a Done owner whose criteria no longer
+        allow it to be Done. Reopening a task also reopens its Done story."""
+        if task_id is not None:
+            task = self.model_db.get_task_by_id(task_id)
+            if task and task.status == 'Done' and self._task_block_reason(task_id)[0]:
+                task.status = self.reopen_status
+                task.save()
+        if phase_id is not None:
+            story = self.get_story_for_phase(phase_id)
+            if story and story.status == 'Done' and story.completion_block_reason:
+                self.reopen_story_for_phase(phase_id)
 
     # --- Delete cascade helpers (idempotent) ---
 
@@ -149,6 +383,8 @@ class SWModelDB:
                 row = session.exec(select(model_cls).where(model_cls.project_id == project_id)).first()
                 if row:
                     session.delete(row)
+            for c in session.exec(select(Criterion).where(Criterion.project_id == project_id)).all():
+                session.delete(c)
             session.commit()
 
     def delete_sw_overlay_for_phase(self, phase_id: int):
@@ -156,14 +392,131 @@ class SWModelDB:
             row = session.exec(select(Story).where(Story.phase_id == phase_id)).first()
             if row:
                 session.delete(row)
-                session.commit()
+            for c in session.exec(select(Criterion).where(Criterion.phase_id == phase_id)).all():
+                session.delete(c)
+            session.commit()
 
     def delete_sw_overlay_for_task(self, task_id: int):
         with Session(self.model_db.engine) as session:
             row = session.exec(select(SWTask).where(SWTask.task_id == task_id)).first()
             if row:
                 session.delete(row)
+            for c in session.exec(select(Criterion).where(Criterion.task_id == task_id)).all():
+                session.delete(c)
+            session.commit()
+
+    # --- Acceptance criteria ---
+
+    def add_criterion(self, text: str,
+                      task_id: Optional[int] = None,
+                      phase_id: Optional[int] = None,
+                      project_id: Optional[int] = None,
+                      position: Optional[float] = None) -> CriterionRecord:
+        owners = [o for o in (task_id, phase_id, project_id) if o is not None]
+        if len(owners) != 1:
+            raise Exception("criterion must belong to exactly one of task, phase or project")
+        if not text or not text.strip():
+            raise Exception("criterion text cannot be empty")
+        with Session(self.model_db.engine) as session:
+            if task_id is not None:
+                owner_cls, owner_id, col = Task, task_id, Criterion.task_id
+            elif phase_id is not None:
+                owner_cls, owner_id, col = Phase, phase_id, Criterion.phase_id
+            else:
+                owner_cls, owner_id, col = Project, project_id, Criterion.project_id
+            if not session.exec(select(owner_cls).where(owner_cls.id == owner_id)).first():
+                raise Exception(f"Invalid {owner_cls.__name__.lower()} id: {owner_id}")
+            if position is None:
+                max_pos = session.exec(select(func.max(Criterion.position)).where(col == owner_id)).first()
+                position = (max_pos or 0.0) + 1.0
+            criterion = Criterion(text=text, position=position,
+                                  task_id=task_id, phase_id=phase_id, project_id=project_id)
+            session.add(criterion)
+            session.commit()
+            session.refresh(criterion)
+            record = CriterionRecord(self.model_db, criterion)
+        # a new, unverified criterion means a Done owner is no longer done
+        self._recheck_owner(task_id, phase_id)
+        return record
+
+    def get_criterion_by_id(self, criterion_id: int) -> Optional[CriterionRecord]:
+        with Session(self.model_db.engine) as session:
+            c = session.exec(select(Criterion).where(Criterion.id == criterion_id)).first()
+            if c:
+                return CriterionRecord(self.model_db, c)
+            return None
+
+    def _get_criteria(self, col, owner_id) -> list[CriterionRecord]:
+        with Session(self.model_db.engine) as session:
+            rows = session.exec(
+                select(Criterion).where(col == owner_id).order_by(Criterion.position, Criterion.id) # type: ignore
+            ).all()
+            return [CriterionRecord(self.model_db, c) for c in rows]
+
+    def get_criteria_for_task(self, task_id: Optional[int]) -> list[CriterionRecord]:
+        return self._get_criteria(Criterion.task_id, task_id)
+
+    def get_criteria_for_phase(self, phase_id: Optional[int]) -> list[CriterionRecord]:
+        return self._get_criteria(Criterion.phase_id, phase_id)
+
+    def get_criteria_for_project(self, project_id: int) -> list[CriterionRecord]:
+        return self._get_criteria(Criterion.project_id, project_id)
+
+    def save_criterion_record(self, record: CriterionRecord) -> CriterionRecord:
+        if record.criterion_id is None:
+            raise Exception("use add_criterion to create criteria")
+        if not record.text or not record.text.strip():
+            raise Exception("criterion text cannot be empty")
+        if record.status == CriterionStatus.WAIVED and not record.evidence:
+            raise Exception("waiving a criterion requires evidence giving the reason")
+        with Session(self.model_db.engine) as session:
+            c = session.exec(select(Criterion).where(Criterion.id == record.criterion_id)).first()
+            if not c:
+                raise Exception(f"Criterion {record.criterion_id} not found")
+            src = record._criterion
+            text_changed = c.text != src.text
+            c.text = src.text
+            c.position = src.position
+            if text_changed:
+                # a reworded criterion has not been verified as reworded
+                _clear_verification(c)
+            else:
+                c.status = src.status
+                c.method = src.method
+                c.evidence = src.evidence
+                c.verified_by = src.verified_by
+                c.verified_time = src.verified_time
+            c.updated_time = datetime.now()
+            session.add(c)
+            session.commit()
+            session.refresh(c)
+            record._criterion = c
+        self._recheck_owner(record.task_id, record.phase_id)
+        return record
+
+    def delete_criterion_record(self, record: CriterionRecord):
+        with Session(self.model_db.engine) as session:
+            c = session.exec(select(Criterion).where(Criterion.id == record.criterion_id)).first()
+            if c:
+                session.delete(c)
                 session.commit()
+        # deleting the last criterion can violate the guardrail rule
+        self._recheck_owner(record.task_id, record.phase_id)
+
+    def _task_block_reason(self, task_id: int) -> tuple[Optional[str], list[CriterionRecord]]:
+        criteria = self.get_criteria_for_task(task_id)
+        swtask = self.get_swtask_for_task(task_id)
+        guardrail = swtask.guardrail_type if swtask else None
+        return (_criteria_block_reason(criteria, guardrail),
+                [c for c in criteria if not c.is_satisfied])
+
+    def check_task_done_gate(self, task_id: int):
+        """Raise CriteriaUnmet if the task's acceptance criteria don't allow it to be
+        marked Done. Called from ModelDB.save_task_record on the transition to Done."""
+        reason, open_items = self._task_block_reason(task_id)
+        if reason:
+            task = self.model_db.get_task_by_id(task_id)
+            raise CriteriaUnmet(f"cannot mark task '{task.name}' Done: {reason}", open_items)
 
     # --- Lookup by SW ID ---
 
@@ -558,7 +911,7 @@ class SWModelDB:
                     raise Exception(f"Invalid phase id supplied")
             task = Task(name=name,
                         name_lower=name.lower(),
-                        status="Todo",
+                        status="ToDo",
                         description=description or "",
                         project_id=project_id,
                         phase_id=phase_id
@@ -571,4 +924,8 @@ class SWModelDB:
             session.add(swtask)
             session.commit()
             session.refresh(swtask)
-            return SWTaskRecord(self.model_db, swtask)
+            record = SWTaskRecord(self.model_db, swtask)
+        if phase_id:
+            # a new task in a Done story means the story is no longer done
+            self.reopen_story_for_phase(phase_id)
+        return record

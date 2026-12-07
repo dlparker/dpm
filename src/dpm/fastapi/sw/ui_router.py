@@ -9,7 +9,7 @@ from dpm.store.domains import DPMManager, PMDBDomain
 from dpm.store.sw_models import GuardrailType
 from dpm.store.sw_wrappers import (
     SWModelDB, VisionRecord, SubsystemRecord, DeliverableRecord,
-    EpicRecord, StoryRecord, SWTaskRecord,
+    EpicRecord, StoryRecord, SWTaskRecord, CriteriaUnmet,
 )
 
 logger = logging.getLogger("SWUIRouter")
@@ -420,10 +420,8 @@ class SWUIRouter:
                 return options
             return None
 
-        @router.get("/{domain}/edit/{sw_type}/{item_id}", response_class=HTMLResponse, name="sw:edit-modal")
-        async def sw_edit_modal(request: Request, domain: str, sw_type: str, item_id: int) -> Response:
-            sw = self._get_sw_db(domain)
-            record = _resolve_sw_record(sw, sw_type, item_id)
+        def _edit_context(request: Request, domain: str, sw: SWModelDB, sw_type: str,
+                          item_id: int, record, error: str | None = None) -> dict:
             context = {
                 "request": request,
                 "domain": domain,
@@ -435,12 +433,21 @@ class SWUIRouter:
             if sw_type in ("epic", "story", "task"):
                 context["guardrail_types"] = list(GuardrailType)
                 context["guardrail_type"] = record.guardrail_type.value
-            if sw_type == "task":
+            if sw_type in ("task", "story"):
                 context["statuses"] = ["ToDo", "Doing", "Done"]
                 context["status"] = record.status
+                context["criteria_owner_id"] = record.task_id if sw_type == "task" else record.phase_id
             parent_options = _build_parent_options(sw, sw_type, record)
             if parent_options is not None:
                 context["parent_options"] = parent_options
+            context["error"] = error
+            return context
+
+        @router.get("/{domain}/edit/{sw_type}/{item_id}", response_class=HTMLResponse, name="sw:edit-modal")
+        async def sw_edit_modal(request: Request, domain: str, sw_type: str, item_id: int) -> Response:
+            sw = self._get_sw_db(domain)
+            record = _resolve_sw_record(sw, sw_type, item_id)
+            context = _edit_context(request, domain, sw, sw_type, item_id, record)
             return self.templates.TemplateResponse("sw_edit_modal.html", context)
 
         @router.post("/{domain}/edit/{sw_type}/{item_id}", response_class=HTMLResponse, name="sw:edit-submit")
@@ -461,7 +468,7 @@ class SWUIRouter:
             record.description = description if description else None
             if guardrail_type and sw_type in ("epic", "story", "task"):
                 record.guardrail_type = GuardrailType(guardrail_type)
-            if status and sw_type == "task":
+            if status and sw_type in ("task", "story"):
                 record.status = status
 
             # Handle reparent
@@ -485,7 +492,12 @@ class SWUIRouter:
                         record.project_id = story.project_id
                         record.phase_id = new_phase_id
 
-            record.save()
+            try:
+                record.save()
+            except CriteriaUnmet as e:
+                # keep the modal open, showing the user's edits and why Done was refused
+                context = _edit_context(request, domain, sw, sw_type, item_id, record, error=str(e))
+                return self.templates.TemplateResponse("sw_edit_modal.html", context)
             return HTMLResponse("", headers={"HX-Trigger": '{"close-modal": true, "refresh-board": true}'})
 
         @router.get("/{domain}/delete/{sw_type}/{item_id}", response_class=HTMLResponse, name="sw:delete-modal")

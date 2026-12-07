@@ -1,0 +1,19 @@
+<li class="criterion-row p-2 rounded-lg bg-base-200" id="criterion-{{ c.criterion_id }}">
+    <form hx-post="{{ url_for('sw:criterion-update', domain=domain, criterion_id=c.criterion_id) }}"
+          hx-target="closest .criteria-panel"
+          hx-swap="outerHTML"
+          class="space-y-2">
+        <textarea name="text" rows="2" class="textarea textarea-bordered textarea-sm w-full" required>{{ c.text }}</textarea>
+        {% if c.status.value != 'pending' %}
+        <p class="text-xs text-warning">Changing the text clears its verification and reopens a Done item.</p>
+        {% endif %}
+        <div class="flex gap-2">
+            <button type="submit" class="btn btn-primary btn-xs">Save</button>
+            <button type="button"
+                    hx-get="{{ url_for('sw:criteria-panel', domain=domain, owner_type='task' if c.task_id is not none else 'story', owner_id=c.task_id if c.task_id is not none else c.phase_id) }}"
+                    hx-target="closest .criteria-panel"
+                    hx-swap="outerHTML"
+                    class="btn btn-ghost btn-xs">Cancel</button>
+        </div>
+    </form>
+</li>

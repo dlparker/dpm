@@ -1,0 +1,49 @@
+<div class="criteria-panel" id="criteria-panel-{{ owner_type }}-{{ owner_id }}">
+    <!-- Summary -->
+    <div class="flex flex-wrap items-center gap-2 mb-2">
+        <h2 class="text-sm font-medium text-base-content/60">Acceptance Criteria</h2>
+        {% if criteria %}
+        <span class="badge badge-sm {{ 'badge-success' if satisfied_count == criteria|length else 'badge-ghost' }}"
+              title="passed or waived / total">{{ satisfied_count }}/{{ criteria|length }}</span>
+        {% endif %}
+        <span class="badge badge-sm badge-outline" title="{{ owner_type|capitalize }} status">{{ owner.status }}</span>
+        <a href="{{ url_for('sw:criteria-prompt', domain=domain, owner_type=owner_type, owner_id=owner_id) }}"
+           target="_blank"
+           class="link link-hover text-xs ml-auto"
+           title="Task, context and criteria as markdown, for a builder or reviewer prompt">Prompt (markdown)</a>
+    </div>
+
+    {% if block_reason %}
+    <p class="text-xs text-warning mb-2">Not ready for Done: {{ block_reason }}</p>
+    {% else %}
+    <p class="text-xs text-success mb-2">Criteria allow this {{ owner_type }} to be marked Done.</p>
+    {% endif %}
+
+    {% if error %}
+    <div class="alert alert-error py-2 mb-2 text-sm"><span>{{ error }}</span></div>
+    {% endif %}
+
+    <!-- Criteria list -->
+    {% if criteria %}
+    <ul class="space-y-2 mb-3">
+        {% for c in criteria %}
+        {% include "sw_criteria_row.html" %}
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-base-content/50 italic text-sm mb-3">No acceptance criteria yet.</p>
+    {% endif %}
+
+    <!-- Add criterion -->
+    <form hx-post="{{ url_for('sw:criterion-add', domain=domain, owner_type=owner_type, owner_id=owner_id) }}"
+          hx-target="closest .criteria-panel"
+          hx-swap="outerHTML"
+          class="flex gap-2 items-start">
+        <textarea name="text"
+                  rows="2"
+                  class="textarea textarea-bordered textarea-sm flex-1"
+                  placeholder="WHEN &lt;trigger&gt;, THE SYSTEM SHALL &lt;observable result&gt;"
+                  required></textarea>
+        <button type="submit" class="btn btn-primary btn-sm">Add</button>
+    </form>
+</div>

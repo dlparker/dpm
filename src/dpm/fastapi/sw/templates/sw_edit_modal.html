@@ -2,6 +2,16 @@
     <div class="modal-box max-w-2xl">
         <h3 class="font-bold text-lg mb-4">Edit {{ sw_type | capitalize }}</h3>
 
+        {% if error %}
+        <div class="alert alert-error mb-4">
+            <span>{{ error[:1]|upper }}{{ error[1:] }}. Nothing was saved. Review the
+                <a class="link"
+                   hx-get="{{ url_for('sw:criteria-modal', domain=domain, owner_type=('task' if sw_type == 'task' else 'story'), owner_id=criteria_owner_id) }}"
+                   hx-target="#edit-modal-container"
+                   hx-swap="innerHTML">acceptance criteria</a>, or choose another status.</span>
+        </div>
+        {% endif %}
+
         <form hx-post="{{ url_for('sw:edit-submit', domain=domain, sw_type=sw_type, item_id=item_id) }}"
               hx-target="#edit-modal-container"
               hx-swap="innerHTML"

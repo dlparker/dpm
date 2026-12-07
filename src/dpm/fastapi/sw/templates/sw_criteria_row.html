@@ -1,0 +1,62 @@
+{% set st = c.status.value %}
+<li class="criterion-row p-2 rounded-lg bg-base-200" id="criterion-{{ c.criterion_id }}">
+    <div class="flex items-start gap-2">
+        {% if st == 'pass' %}
+        <span class="badge badge-success badge-sm shrink-0">PASS</span>
+        {% elif st == 'fail' %}
+        <span class="badge badge-error badge-sm shrink-0">FAIL</span>
+        {% elif st == 'waived' %}
+        <span class="badge badge-info badge-sm shrink-0">WAIVED</span>
+        {% else %}
+        <span class="badge badge-ghost badge-sm shrink-0">PENDING</span>
+        {% endif %}
+        <div class="flex-1 min-w-0">
+            <p class="text-sm whitespace-pre-wrap">{{ c.text }}</p>
+            {% if st != 'pending' %}
+            <p class="text-xs text-base-content/50 mt-1">
+                {% if c.method %}{{ c.method.value }}{% endif %}
+                {% if c.evidence %} &middot; {{ c.evidence }}{% endif %}
+                {% if c.verified_by %} &middot; {{ c.verified_by }}{% endif %}
+                {% if c.verified_time %} &middot; {{ c.verified_time.strftime('%Y-%m-%d %H:%M') }}{% endif %}
+            </p>
+            {% endif %}
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+            <span class="text-xs text-base-content/40 font-mono">C{{ c.criterion_id }}</span>
+            <button hx-get="{{ url_for('sw:criterion-edit', domain=domain, criterion_id=c.criterion_id) }}"
+                    hx-target="closest .criterion-row"
+                    hx-swap="outerHTML"
+                    class="btn btn-ghost btn-xs"
+                    title="Edit text (clears verification)">EDIT</button>
+            <button hx-delete="{{ url_for('sw:criterion-delete', domain=domain, criterion_id=c.criterion_id) }}"
+                    hx-target="closest .criteria-panel"
+                    hx-swap="outerHTML"
+                    hx-confirm="Delete this criterion?"
+                    class="btn btn-ghost btn-xs text-error"
+                    title="Delete criterion">DELETE</button>
+        </div>
+    </div>
+
+    <!-- Verify -->
+    <form hx-post="{{ url_for('sw:criterion-verify', domain=domain, criterion_id=c.criterion_id) }}"
+          hx-target="closest .criteria-panel"
+          hx-swap="outerHTML"
+          class="flex flex-wrap items-center gap-1 mt-2">
+        <select name="method" class="select select-bordered select-xs" title="How it was verified">
+            <option value="">method…</option>
+            {% for m in methods %}
+            <option value="{{ m.value }}" {% if c.method == m %}selected{% endif %}>{{ m.value }}</option>
+            {% endfor %}
+        </select>
+        <input type="text" name="evidence" value="{{ c.evidence or '' }}"
+               class="input input-bordered input-xs flex-1 min-w-[8rem]"
+               placeholder="evidence: test id, commit, reason for waiver" />
+        <button type="submit" name="status" value="pass" class="btn btn-success btn-xs">Pass</button>
+        <button type="submit" name="status" value="fail" class="btn btn-error btn-xs">Fail</button>
+        <button type="submit" name="status" value="waived" class="btn btn-info btn-xs"
+                title="Requires a reason in evidence">Waive</button>
+        {% if st != 'pending' %}
+        <button type="submit" name="status" value="pending" class="btn btn-ghost btn-xs">Reset</button>
+        {% endif %}
+    </form>
+</li>

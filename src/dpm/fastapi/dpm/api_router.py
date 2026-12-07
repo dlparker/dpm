@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from dpm.store.wrappers import ModelDB
+from dpm.store.sw_wrappers import CriteriaUnmet
+from dpm.fastapi.sw.api_router import criteria_unmet_to_http
 
 
 # ============================================================================
@@ -587,17 +589,19 @@ class PMDBAPIService:
 
         try:
             task.save()
-            return TaskResponse(
-                task_id=task.task_id, # type: ignore
-                name=task.name,
-                description=task.description,
-                status=task.status,
-                project_id=task.project_id,
-                phase_id=task.phase_id,
-                save_time=task.save_time
-            )
+        except CriteriaUnmet as e:
+            raise criteria_unmet_to_http(e)
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+        return TaskResponse(
+            task_id=task.task_id, # type: ignore
+            name=task.name,
+            description=task.description,
+            status=task.status,
+            project_id=task.project_id,
+            phase_id=task.phase_id,
+            save_time=task.save_time
+        )
 
     async def delete_task(self, domain: str, task_id: int):
         """Delete a task."""

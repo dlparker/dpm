@@ -14,6 +14,13 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
                 </svg>
             </button>
+            <button hx-get="{{ url_for('sw:criteria-modal', domain=domain, owner_type='task', owner_id=task.task_id) }}"
+                    hx-target="#edit-modal-container"
+                    hx-swap="innerHTML"
+                    class="btn btn-ghost btn-xs"
+                    title="Acceptance criteria">
+                AC
+            </button>
             <button hx-get="{{ url_for('sw:edit-modal', domain=domain, sw_type='task', item_id=task.swtask_id) }}"
                     hx-target="#edit-modal-container"
                     hx-swap="innerHTML"
@@ -50,6 +57,15 @@
     <span class="badge badge-accent badge-xs mb-1">STUDY</span>
     {% elif gt == "research" %}
     <span class="badge badge-ghost badge-xs mb-1">RESEARCH</span>
+    {% endif %}
+
+    <!-- Acceptance criteria summary -->
+    {% if task.criteria_total %}
+    <span class="badge badge-xs mb-1 {{ 'badge-success' if task.criteria_satisfied == task.criteria_total else 'badge-outline' }}"
+          title="acceptance criteria passed or waived">AC {{ task.criteria_satisfied }}/{{ task.criteria_total }}</span>
+    {% elif task.criteria_required %}
+    <span class="badge badge-xs badge-warning badge-outline mb-1"
+          title="this guardrail level requires acceptance criteria before Done">no AC</span>
     {% endif %}
 
     <!-- Story info -->

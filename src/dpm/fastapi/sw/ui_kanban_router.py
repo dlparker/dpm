@@ -8,7 +8,8 @@ from fastapi.responses import HTMLResponse, Response
 
 from dpm.fastapi.ops import ServerOps
 from dpm.store.domains import DPMManager
-from dpm.store.sw_wrappers import SWModelDB
+from dpm.store.sw_models import CRITERIA_REQUIRED_GUARDRAILS
+from dpm.store.sw_wrappers import SWModelDB, CriteriaUnmet
 
 logger = logging.getLogger("SWKanbanRouter")
 
@@ -73,9 +74,12 @@ class SWKanbanRouter:
                 blockers = task.get_blockers(only_not_done=True)
                 task.blockers = blockers  # type: ignore
                 task.blockers_json = json.dumps([{"id": b.task_id, "name": b.name} for b in blockers])  # type: ignore
+                criteria = task.criteria
+                task.criteria_total = len(criteria)  # type: ignore
+                task.criteria_satisfied = sum(1 for c in criteria if c.is_satisfied)  # type: ignore
+                task.criteria_required = task.guardrail_type in CRITERIA_REQUIRED_GUARDRAILS  # type: ignore
 
-            # Split into columns — handle "Todo" from sw_wrappers.add_task
-            todo_tasks = [t for t in all_tasks if t.status in ('ToDo', 'Todo', 'Blocked')]
+            todo_tasks = [t for t in all_tasks if t.status in ('ToDo', 'Blocked')]
             doing_tasks = [t for t in all_tasks if t.status == 'Doing']
             done_tasks = [t for t in all_tasks if t.status == 'Done']
 
@@ -133,7 +137,18 @@ class SWKanbanRouter:
                     return self.templates.TemplateResponse("pm_kanban_message.html", context)
 
             task.status = new_status
-            task.save()
+            try:
+                task.save()
+            except CriteriaUnmet as e:
+                context = {
+                    "request": request,
+                    "success": False,
+                    "message": str(e)[:1].upper() + str(e)[1:],
+                }
+                response = self.templates.TemplateResponse("pm_kanban_message.html", context)
+                # redraw so the card returns to its previous column
+                response.headers["HX-Trigger"] = "refresh-board"
+                return response
 
             context = {
                 "request": request,

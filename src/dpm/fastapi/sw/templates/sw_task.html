@@ -68,6 +68,14 @@
     </div>
     {% endif %}
 
+    <!-- Acceptance criteria -->
+    <div class="mb-6"
+         hx-get="{{ url_for('sw:criteria-panel', domain=domain, owner_type='task', owner_id=task.task_id) }}"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+        <span class="loading loading-spinner loading-sm"></span>
+    </div>
+
     <!-- Blocked by section -->
     <div class="mb-6">
         <h2 class="text-sm font-medium text-base-content/60 mb-2">Blocked By</h2>

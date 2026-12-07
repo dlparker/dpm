@@ -1,0 +1,13 @@
+<dialog id="criteria-modal" class="modal modal-open">
+    <div class="modal-box max-w-3xl">
+        <h3 class="font-bold text-lg mb-1">Acceptance Criteria</h3>
+        <p class="text-sm text-base-content/60 mb-4">{{ owner_type | capitalize }}: {{ owner.name }}</p>
+
+        {% include "sw_criteria_panel.html" %}
+
+        <div class="modal-action">
+            <button type="button" class="btn" onclick="closeModal()">Close</button>
+        </div>
+    </div>
+    <div class="modal-backdrop" onclick="closeModal()"></div>
+</dialog>

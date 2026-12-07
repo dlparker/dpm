@@ -506,6 +506,7 @@ class ModelDB:
             cursor.close()
 
         SQLModel.metadata.create_all(self.engine)
+        self.sw_model_db.migrate()
         log.debug("created sqlmodel store for model_db")
 
     def close(self):
@@ -536,7 +537,10 @@ class ModelDB:
             session.add(task)
             session.commit()
             session.refresh(task)
-            return TaskRecord(self, task)
+            record = TaskRecord(self, task)
+        if phase_id and status != 'Done':
+            self.sw_model_db.reopen_story_for_phase(phase_id)
+        return record
 
     def get_task_by_name(self, name):
         with Session(self.engine) as session:
@@ -586,10 +590,15 @@ class ModelDB:
 
     def save_task_record(self, record):
         with Session(self.engine) as session:
+            was_done = False
             if record.task_id is not None:
                 existing = session.exec(select(Task).where(Task.id == record.task_id)).first()
                 if not existing:
                     raise Exception(f"Trying to save task with invalid task_id")
+                was_done = existing.status == 'Done'
+                if record.status == 'Done' and not was_done:
+                    # raises CriteriaUnmet if acceptance criteria block completion
+                    self.sw_model_db.check_task_done_gate(record.task_id)
 
             dup = session.exec(
                 select(Task).where(Task.name_lower == record.name.lower(), Task.id != record.task_id)
@@ -631,7 +640,11 @@ class ModelDB:
                     session.commit()
                     session.refresh(task)
                     record._task = task
-            return record
+        # A Done story cannot hold an unfinished task: covers new tasks, tasks
+        # moved into the story, and tasks reopened from Done.
+        if record.phase_id and record.status != 'Done':
+            self.sw_model_db.reopen_story_for_phase(record.phase_id)
+        return record
 
     def delete_task_record(self, record):
         self._delete_notes_for_task(record.task_id)

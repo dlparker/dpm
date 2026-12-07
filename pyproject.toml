@@ -27,6 +27,9 @@ dependencies = [
     "sqlmodel>=0.0.31",
     "uvicorn>=0.40.0",
 ]
+[project.scripts]
+dpm = "dpm.cli:main"
+
 [dependency-groups]
 dev = [
     "httpx>=0.27.0",

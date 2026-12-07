@@ -65,6 +65,7 @@
                 <span class="badge badge-warning badge-sm">Story</span>
                 <a href="{{ url_for('sw:story', domain=domain, story_id=story.story_id) }}"
                    class="link link-hover font-medium">{{ story.name }}</a>
+                {% if story.status == 'Done' %}<span class="badge badge-success badge-xs">Done</span>{% elif story.status == 'Doing' %}<span class="badge badge-warning badge-xs">Doing</span>{% else %}<span class="badge badge-ghost badge-xs">{{ story.status }}</span>{% endif %}
             </li>
             {% endfor %}
         </ul>
