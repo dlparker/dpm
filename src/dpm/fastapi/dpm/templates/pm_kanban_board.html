@@ -275,7 +275,7 @@
                     }
 
                     // Client-side blocker check
-                    if ((newStatus === 'InProgress' || newStatus === 'Done') && blockers.length > 0) {
+                    if ((newStatus === 'Doing' || newStatus === 'Done') && blockers.length > 0) {
                         // Revert move
                         evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] || null);
                         showMessage(false, 'Cannot move: blocked by ' + blockers.map(b => b.name).join(', '));

@@ -118,10 +118,8 @@ class PMDBKanbanRouter:
 
             enriched_tasks = [enrich_task(t) for t in all_tasks]
 
-            # Split into columns
-            # ToDo column includes ToDo and Blocked tasks
-            todo_tasks = [t for t in enriched_tasks if t.status in ('ToDo', 'Blocked')]
-            doing_tasks = [t for t in enriched_tasks if t.status == 'InProgress']
+            todo_tasks = [t for t in enriched_tasks if t.status == 'ToDo']
+            doing_tasks = [t for t in enriched_tasks if t.status == 'Doing']
             done_tasks = [t for t in enriched_tasks if t.status == 'Done']
 
             context = {
@@ -170,7 +168,7 @@ class PMDBKanbanRouter:
             self.dpm_manager.set_last_task(domain, task)
 
             # Server-side blocker validation
-            if new_status in ('InProgress', 'Done'):
+            if new_status in ('Doing', 'Done'):
                 blockers = task.get_blockers(only_not_done=True)
                 if blockers:
                     blocker_names = ', '.join(b.name for b in blockers)

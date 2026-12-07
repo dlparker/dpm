@@ -197,7 +197,7 @@ def test_board_columns_all_tasks(full_app_create):
     doing = db.get_task_by_name("doing_task")
     done = db.get_task_by_name("done_task")
     client.post(f"/{domain}/board/move-task",
-                data={'task_id': str(doing.task_id), 'new_status': 'InProgress'})
+                data={'task_id': str(doing.task_id), 'new_status': 'Doing'})
     client.post(f"/{domain}/board/move-task",
                 data={'task_id': str(done.task_id), 'new_status': 'Done'})
 
@@ -333,16 +333,16 @@ def test_move_task_success(full_app_create):
     _create_task(client, domain, phase.phase_id, "mv_task", status="ToDo")
     task = db.get_task_by_name("mv_task")
 
-    # Move ToDo -> InProgress
+    # Move ToDo -> Doing
     resp = client.post(f"/{domain}/board/move-task",
-                       data={'task_id': str(task.task_id), 'new_status': 'InProgress'})
+                       data={'task_id': str(task.task_id), 'new_status': 'Doing'})
     assert resp.status_code == 200
     assert "refresh-board" in resp.headers.get("HX-Trigger", "")
 
     updated = db.get_task_by_id(task.task_id)
-    assert updated.status == "InProgress"
+    assert updated.status == "Doing"
 
-    # Move InProgress -> Done
+    # Move Doing -> Done
     resp2 = client.post(f"/{domain}/board/move-task",
                         data={'task_id': str(task.task_id), 'new_status': 'Done'})
     assert resp2.status_code == 200
@@ -360,7 +360,7 @@ def test_move_task_success(full_app_create):
 
 
 def test_move_task_blocked(full_app_create):
-    """POST move-task to InProgress/Done is rejected when task has active blockers."""
+    """POST move-task to Doing/Done is rejected when task has active blockers."""
     setup = full_app_create
     db: ModelDB = setup['db']
     domain = setup['domain_name']
@@ -379,9 +379,9 @@ def test_move_task_blocked(full_app_create):
     # Add blocker relationship
     blocked.add_blocker(blocker)
 
-    # Try to move blocked task to InProgress — should be rejected
+    # Try to move blocked task to Doing — should be rejected
     resp = client.post(f"/{domain}/board/move-task",
-                       data={'task_id': str(blocked.task_id), 'new_status': 'InProgress'})
+                       data={'task_id': str(blocked.task_id), 'new_status': 'Doing'})
     assert resp.status_code == 200
     assert "Cannot move" in resp.text
     assert "blocker_task" in resp.text
@@ -402,10 +402,10 @@ def test_move_task_blocked(full_app_create):
     blocker.save()
 
     resp3 = client.post(f"/{domain}/board/move-task",
-                        data={'task_id': str(blocked.task_id), 'new_status': 'InProgress'})
+                        data={'task_id': str(blocked.task_id), 'new_status': 'Doing'})
     assert resp3.status_code == 200
     assert "refresh-board" in resp3.headers.get("HX-Trigger", "")
-    assert db.get_task_by_id(blocked.task_id).status == "InProgress"
+    assert db.get_task_by_id(blocked.task_id).status == "Doing"
 
 
 def test_move_task_not_found(full_app_create):
@@ -415,7 +415,7 @@ def test_move_task_not_found(full_app_create):
     client = TestClient(setup['app'])
 
     resp = client.post(f"/{domain}/board/move-task",
-                       data={'task_id': '9999', 'new_status': 'InProgress'})
+                       data={'task_id': '9999', 'new_status': 'Doing'})
     assert resp.status_code == 200
     assert "Task not found" in resp.text
 
@@ -556,3 +556,33 @@ def test_edit_modal_save_error(full_app_create):
         })
     assert resp.status_code == 200
     assert "Failed to update task" in resp.text
+
+
+def test_card_shows_blocked_badge_from_blockers(full_app_create):
+    """The card's Blocked badge comes from unfinished blockers, not a status value."""
+    setup = full_app_create
+    db: ModelDB = setup['db']
+    domain = setup['domain_name']
+    client = TestClient(setup['app'])
+
+    _create_project(client, domain, "badge_proj")
+    project = db.get_project_by_name("badge_proj")
+    _create_phase(client, domain, project.project_id, "badge_phase")
+    phase = db.get_phase_by_name("badge_phase")
+    _create_task(client, domain, phase.phase_id, "waiting_task", status="ToDo")
+    _create_task(client, domain, phase.phase_id, "first_task", status="ToDo")
+    waiting = db.get_task_by_name("waiting_task")
+    first = db.get_task_by_name("first_task")
+
+    badge = '<div class="badge badge-error badge-sm mb-2">Blocked</div>'
+    resp = client.get(f"/{domain}/board/columns")
+    assert badge not in resp.text
+
+    waiting.add_blocker(first)
+    resp = client.get(f"/{domain}/board/columns")
+    assert resp.text.count(badge) == 1
+
+    first.status = "Done"
+    first.save()
+    resp = client.get(f"/{domain}/board/columns")
+    assert badge not in resp.text

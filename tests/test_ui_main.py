@@ -614,7 +614,7 @@ def test_task_edit_page(full_app_create):
     edit_submit_response = client.post(edit_url,
                                        data={
                                            'name': "renamed_task_1",
-                                           'status': "InProgress",
+                                           'status': "Doing",
                                            'description': "updated task desc",
                                            'project_id': str(project.project_id),
                                            'phase_id': str(phase.phase_id)
@@ -625,14 +625,14 @@ def test_task_edit_page(full_app_create):
     updated = db.get_task_by_id(task_1.task_id)
     assert updated is not None
     assert updated.name == "renamed_task_1"
-    assert updated.status == "InProgress"
+    assert updated.status == "Doing"
     assert updated.description == "updated task desc"
 
     # --- POST edit adding blocker_ids ---
     blocker_response = client.post(edit_url,
                                    data={
                                        'name': "renamed_task_1",
-                                       'status': "InProgress",
+                                       'status': "Doing",
                                        'description': "updated task desc",
                                        'project_id': str(project.project_id),
                                        'phase_id': str(phase.phase_id),
@@ -649,7 +649,7 @@ def test_task_edit_page(full_app_create):
     remove_blocker_response = client.post(edit_url,
                                           data={
                                               'name': "renamed_task_1",
-                                              'status': "InProgress",
+                                              'status': "Doing",
                                               'description': "updated task desc",
                                               'project_id': str(project.project_id),
                                               'phase_id': str(phase.phase_id)
@@ -697,7 +697,7 @@ def test_task_edit_modal(full_app_create):
     modal_submit_response = client.post(modal_url,
                                          data={
                                              'name': "modal_renamed_task",
-                                             'status': "InProgress",
+                                             'status': "Doing",
                                              'description': "modal updated",
                                              'project_id': str(project.project_id),
                                              'phase_id': str(phase.phase_id),
@@ -711,7 +711,7 @@ def test_task_edit_modal(full_app_create):
     updated = db.get_task_by_id(task_1.task_id)
     assert updated is not None
     assert updated.name == "modal_renamed_task"
-    assert updated.status == "InProgress"
+    assert updated.status == "Doing"
 
     blockers = updated.get_blockers(only_not_done=False)
     assert len(blockers) == 1

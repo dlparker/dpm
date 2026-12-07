@@ -12,13 +12,13 @@
         </div>
     </div>
 
-    <!-- Doing (InProgress) Column -->
+    <!-- Doing Column -->
     <div class="bg-base-200 rounded-lg p-4 min-h-[400px]">
         <h2 class="font-bold text-lg mb-4 flex items-center gap-2">
             <span class="badge badge-warning">{{ doing_tasks|length }}</span>
             Doing
         </h2>
-        <div class="space-y-3 kanban-column min-h-[300px]" data-status="InProgress">
+        <div class="space-y-3 kanban-column min-h-[300px]" data-status="Doing">
             {% for task in doing_tasks %}
             {% include "pm_kanban_card.html" %}
             {% endfor %}

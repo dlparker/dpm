@@ -53,8 +53,7 @@
                 class="select select-bordered w-full"
             >
                 <option value="ToDo" selected>To Do</option>
-                <option value="InProgress">In Progress</option>
-                <option value="Blocked">Blocked</option>
+                <option value="Doing">Doing</option>
                 <option value="Done">Done</option>
             </select>
         </div>
@@ -95,10 +94,8 @@
                     <span class="flex-1">{{ t.name }}</span>
                     {% if t.status == 'Done' %}
                     <span class="badge badge-success badge-sm">Done</span>
-                    {% elif t.status == 'InProgress' %}
-                    <span class="badge badge-warning badge-sm">In Progress</span>
-                    {% elif t.status == 'Blocked' %}
-                    <span class="badge badge-error badge-sm">Blocked</span>
+                    {% elif t.status == 'Doing' %}
+                    <span class="badge badge-warning badge-sm">Doing</span>
                     {% else %}
                     <span class="badge badge-ghost badge-sm">{{ t.status }}</span>
                     {% endif %}

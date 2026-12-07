@@ -341,16 +341,23 @@ class SWModelDB:
     def __init__(self, model_db: ModelDB):
         self.model_db = model_db
 
+    # Task status spellings written by older code, and their canonical values.
+    # 'Blocked' is not a status: being blocked is derived from unfinished blockers.
+    LEGACY_TASK_STATUS = {'Todo': 'ToDo', 'InProgress': 'Doing', 'Blocked': 'ToDo'}
+
     def migrate(self):
-        """Add columns that create_all() won't add to tables in existing databases."""
+        """Fix existing databases: add columns create_all() won't add, and rewrite
+        legacy task status values. Runs on every ModelDB.open()."""
         with self.model_db.engine.connect() as conn: # type: ignore
             cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(story)")]
             if "status" not in cols:
                 conn.exec_driver_sql("ALTER TABLE story ADD COLUMN status VARCHAR NOT NULL DEFAULT 'ToDo'")
                 conn.commit()
-            # SWModelDB.add_task used to create tasks as 'Todo'; the canonical value is 'ToDo'
-            result = conn.exec_driver_sql("UPDATE task SET status = 'ToDo' WHERE status = 'Todo'")
-            if result.rowcount:
+            changed = 0
+            for old, new in self.LEGACY_TASK_STATUS.items():
+                result = conn.exec_driver_sql("UPDATE task SET status = ? WHERE status = ?", (new, old))
+                changed += result.rowcount
+            if changed:
                 conn.commit()
 
     # --- Reopen on change ---

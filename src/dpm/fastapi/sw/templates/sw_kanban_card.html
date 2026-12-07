@@ -78,7 +78,7 @@
     {% endif %}
 
     <!-- Blocked indicator -->
-    {% if task.status == 'Blocked' %}
+    {% if task.blockers %}
     <div class="badge badge-error badge-sm mb-2">Blocked</div>
     {% endif %}
 

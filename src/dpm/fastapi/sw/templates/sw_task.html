@@ -11,10 +11,8 @@
         <h1 class="text-2xl font-bold">{{ task.name }}</h1>
         {% if task.status == 'Done' %}
         <span class="badge badge-success">Done</span>
-        {% elif task.status == 'InProgress' %}
-        <span class="badge badge-warning">In Progress</span>
-        {% elif task.status == 'Blocked' %}
-        <span class="badge badge-error">Blocked</span>
+        {% elif task.status == 'Doing' %}
+        <span class="badge badge-warning">Doing</span>
         {% else %}
         <span class="badge badge-ghost">{{ task.status }}</span>
         {% endif %}
@@ -85,8 +83,8 @@
             <li class="flex items-center gap-2 p-2 rounded-lg bg-base-200">
                 {% if blocker.status == 'Done' %}
                 <span class="badge badge-success badge-sm">Done</span>
-                {% elif blocker.status == 'InProgress' %}
-                <span class="badge badge-warning badge-sm">In Progress</span>
+                {% elif blocker.status == 'Doing' %}
+                <span class="badge badge-warning badge-sm">Doing</span>
                 {% else %}
                 <span class="badge badge-ghost badge-sm">{{ blocker.status }}</span>
                 {% endif %}
@@ -108,8 +106,8 @@
             <li class="flex items-center gap-2 p-2 rounded-lg bg-base-200">
                 {% if blocked.status == 'Done' %}
                 <span class="badge badge-success badge-sm">Done</span>
-                {% elif blocked.status == 'InProgress' %}
-                <span class="badge badge-warning badge-sm">In Progress</span>
+                {% elif blocked.status == 'Doing' %}
+                <span class="badge badge-warning badge-sm">Doing</span>
                 {% else %}
                 <span class="badge badge-ghost badge-sm">{{ blocked.status }}</span>
                 {% endif %}

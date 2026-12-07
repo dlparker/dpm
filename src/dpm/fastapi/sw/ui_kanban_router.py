@@ -79,7 +79,7 @@ class SWKanbanRouter:
                 task.criteria_satisfied = sum(1 for c in criteria if c.is_satisfied)  # type: ignore
                 task.criteria_required = task.guardrail_type in CRITERIA_REQUIRED_GUARDRAILS  # type: ignore
 
-            todo_tasks = [t for t in all_tasks if t.status in ('ToDo', 'Blocked')]
+            todo_tasks = [t for t in all_tasks if t.status == 'ToDo']
             doing_tasks = [t for t in all_tasks if t.status == 'Doing']
             done_tasks = [t for t in all_tasks if t.status == 'Done']
 

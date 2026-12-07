@@ -11,10 +11,8 @@
         {# Status indicator #}
         {% if task.status == 'Done' %}
         <span class="badge badge-success badge-sm">Done</span>
-        {% elif task.status == 'InProgress' %}
-        <span class="badge badge-warning badge-sm">In Progress</span>
-        {% elif task.status == 'Blocked' %}
-        <span class="badge badge-error badge-sm">Blocked</span>
+        {% elif task.status == 'Doing' %}
+        <span class="badge badge-warning badge-sm">Doing</span>
         {% else %}
         <span class="badge badge-ghost badge-sm">{{ task.status }}</span>
         {% endif %}

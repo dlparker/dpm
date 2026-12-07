@@ -592,6 +592,8 @@ class ModelDB:
         return self.get_tasks_by_phase_id(record.phase_id)
 
     def save_task_record(self, record):
+        if record.status not in self.valid_status_values:
+            raise Exception(f"Status not valid: {record.status}")
         with Session(self.engine) as session:
             was_done = False
             if record.task_id is not None:

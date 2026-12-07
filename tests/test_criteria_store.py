@@ -389,19 +389,32 @@ def test_story_status_migration(tmp_path):
     assert story.status == 'ToDo'
 
 
-def test_sw_task_status_spelling(sw_db, tmp_path):
-    """SW tasks are created 'ToDo'; legacy 'Todo' rows are rewritten on open."""
+@pytest.mark.parametrize("legacy,canonical",
+                         [("Todo", "ToDo"), ("InProgress", "Doing"), ("Blocked", "ToDo")])
+def test_legacy_task_status_migrated(sw_db, tmp_path, legacy, canonical):
+    """Legacy status values written by older code are rewritten on open."""
     import sqlite3
     db, domain = sw_db
     _, _, task = make_story_and_task(db, domain)
     assert task.status == 'ToDo'
     db.close()
     conn = sqlite3.connect(tmp_path / "test_criteria.sqlite")
-    conn.execute("UPDATE task SET status = 'Todo' WHERE id = ?", (task.task_id,))
+    conn.execute("UPDATE task SET status = ? WHERE id = ?", (legacy, task.task_id))
     conn.commit()
     conn.close()
 
     db = ModelDB(tmp_path, name_override="test_criteria.sqlite")
+    assert db.get_task_by_id(task.task_id).status == canonical
+
+
+@pytest.mark.parametrize("bad", ["InProgress", "Blocked", "Todo", ""])
+def test_save_rejects_invalid_status(sw_db, bad):
+    db, domain = sw_db
+    _, _, task = make_story_and_task(db, domain)
+    rec = db.get_task_by_id(task.task_id)
+    rec.status = bad
+    with pytest.raises(Exception, match="Status not valid"):
+        rec.save()
     assert db.get_task_by_id(task.task_id).status == 'ToDo'
 
 
