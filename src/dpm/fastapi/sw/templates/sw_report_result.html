@@ -1,0 +1,15 @@
+<div class="alert alert-success text-sm block mb-4 report-result">
+    <p class="font-medium">Recorded {{ results|length }} result(s) from {{ applied_model }}.</p>
+    <ul class="mt-1">
+    {% for r in results %}
+    <li>
+        <span class="font-mono">C{{ r.c.criterion_id }}</span>
+        <span class="badge badge-sm">{{ r.c.status.value }}</span>
+        {% if r.link %}<a class="link" href="{{ r.link }}">{{ r.owner }}</a>{% else %}{{ r.owner }}{% endif %}
+        — {{ r.c.text }}
+    </li>
+    {% endfor %}
+    </ul>
+</div>
+{% include "sw_report_import.html" %}
+{% with oob=True %}{% include "sw_report_history.html" %}{% endwith %}

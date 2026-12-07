@@ -15,6 +15,11 @@
             </svg>
             Board
         </a>
+        <a href="{{ url_for('sw:reports', domain=domain) }}"
+           class="btn btn-outline btn-xs gap-1"
+           title="Import and review LLM work reports">
+            Reports
+        </a>
         <button hx-get="{{ url_for('sw:create-modal', domain=domain) }}"
                 hx-target="#edit-modal-container"
                 hx-swap="innerHTML"

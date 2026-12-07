@@ -101,3 +101,24 @@ class Criterion(SQLModel, table=True):
     task_id: Optional[int] = Field(default=None, foreign_key="task.id", index=True)
     phase_id: Optional[int] = Field(default=None, foreign_key="phase.id", index=True)
     project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
+
+
+class WorkPackageLog(SQLModel, table=True):
+    """A work package exported for an LLM worker, kept so a returned report can be
+    checked against what the model actually saw."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    package_id: str = Field(index=True, unique=True)
+    exported_time: datetime
+    work_task_ids: str          # JSON list of task ids
+    criteria_snapshot: str      # JSON {criterion_id: text} at export time
+    markdown: str
+
+
+class WorkReportLog(SQLModel, table=True):
+    """A report returned by an LLM worker and imported through review."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    package_id: Optional[str] = Field(default=None, index=True)
+    model: str
+    imported_time: datetime = Field(default_factory=datetime.now)
+    applied_criteria: str       # JSON list of criterion ids whose results were accepted
+    markdown: str

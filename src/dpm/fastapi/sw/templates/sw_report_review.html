@@ -1,0 +1,99 @@
+{% set review_ok = review.items|selectattr('criterion')|list %}
+<form hx-post="{{ url_for('sw:report-apply', domain=domain) }}"
+      hx-target="#report-area"
+      hx-swap="innerHTML"
+      class="space-y-4 report-review">
+    <textarea name="report" class="hidden" aria-hidden="true">
+{{ report_text }}</textarea>
+    <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-semibold">Review report</h2>
+        <span class="font-mono text-sm">{{ review.package_id or 'unknown package' }}</span>
+        {% if review.package_found %}
+        <span class="badge badge-success badge-sm">package found</span>
+        {% else %}
+        <span class="badge badge-warning badge-sm">package not found</span>
+        {% endif %}
+        <label class="ml-auto flex items-center gap-2 text-sm">
+            Model
+            <input type="text" name="model" value="{{ model }}" placeholder="e.g. qwen4_35B"
+                   class="input input-bordered input-sm w-40">
+        </label>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error text-sm py-2 review-error">{{ error }}</div>
+    {% endif %}
+    {% if review.report.problems %}
+    <div class="alert alert-warning text-sm py-2 block">
+        <p class="font-medium">Problems reading the report</p>
+        <ul class="list-disc ml-5">{% for p in review.report.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if review.report.questions %}
+    <div class="alert alert-info text-sm py-2 block review-questions">
+        <p class="font-medium">Questions from the model</p>
+        <ul class="list-disc ml-5">{% for q in review.report.questions %}<li>{{ q }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <ul class="space-y-2">
+    {% for row in rows %}
+    {% set item = row.item %}
+    {% set cid = item.criterion_id %}
+    <li class="p-3 rounded-lg bg-base-200 review-row {% if not item.criterion %}opacity-60{% endif %}" id="review-C{{ cid }}">
+        <input type="hidden" name="cid" value="{{ cid }}">
+        <div class="flex items-start gap-3">
+            <input type="checkbox" name="accept" value="{{ cid }}" class="checkbox checkbox-sm mt-1"
+                   {% if row.accept %}checked{% endif %}
+                   {% if not item.criterion %}disabled{% endif %}
+                   title="Accept this result">
+            <div class="flex-1 min-w-0 space-y-2">
+                <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <span class="font-mono text-base-content/60">C{{ cid }}</span>
+                    {% if row.link %}<a class="link" href="{{ row.link }}">{{ item.owner_label }}</a>
+                    {% else %}<span>{{ item.owner_label }}</span>{% endif %}
+                    {% if item.criterion %}
+                    <span class="badge badge-ghost badge-sm">now: {{ item.criterion.status.value }}</span>
+                    {% endif %}
+                </div>
+                {% if item.criterion %}<p class="text-sm whitespace-pre-wrap">{{ item.criterion.text }}</p>{% endif %}
+                <div class="flex flex-wrap items-start gap-2">
+                    <select name="status_{{ cid }}" class="select select-bordered select-xs">
+                        {% for s in statuses %}
+                        <option value="{{ s.value }}" {% if row.status == s.value %}selected{% endif %}>{{ s.value }}</option>
+                        {% endfor %}
+                        {% if not row.status %}<option value="" selected>?</option>{% endif %}
+                    </select>
+                    <select name="method_{{ cid }}" class="select select-bordered select-xs">
+                        <option value="">method</option>
+                        {% for m in methods %}
+                        <option value="{{ m.value }}" {% if row.method == m.value %}selected{% endif %}>{{ m.value }}</option>
+                        {% endfor %}
+                    </select>
+                    <textarea name="evidence_{{ cid }}" rows="2"
+                              class="textarea textarea-bordered textarea-xs flex-1 min-w-64 font-mono">{{ row.evidence }}</textarea>
+                </div>
+                {% for msg in item.errors %}<p class="text-xs text-error">✗ {{ msg }}</p>{% endfor %}
+                {% for msg in item.warnings %}<p class="text-xs text-warning">! {{ msg }}</p>{% endfor %}
+            </div>
+        </div>
+    </li>
+    {% endfor %}
+    </ul>
+
+    {% if review.not_reported %}
+    <div class="text-sm">
+        <p class="font-medium text-base-content/60">Work criteria the report did not mention</p>
+        <ul class="list-disc ml-5">
+        {% for c in review.not_reported %}<li><span class="font-mono">C{{ c.criterion_id }}</span> {{ c.text }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <div class="flex items-center gap-2">
+        <button type="submit" class="btn btn-primary btn-sm" {% if not review_ok %}disabled{% endif %}>Apply accepted</button>
+        <a href="{{ url_for('sw:reports', domain=domain) }}" class="btn btn-ghost btn-sm">Cancel</a>
+        <span class="text-xs text-base-content/50">Flagged items start unchecked; fix the status or evidence and check them to accept. Accepted results are recorded as
+            llm:&lt;model&gt; (accepted by human:ui).</span>
+    </div>
+</form>

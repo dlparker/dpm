@@ -1,0 +1,20 @@
+{% extends "pm_sb_base.html" %}
+
+{% block title %}LLM reports - {{ domain }}{% endblock %}
+
+{% block sb_main_content %}
+<main class="flex-1 p-6 max-w-6xl">
+    <div class="flex items-center gap-2 mb-2">
+        <a href="{{ url_for('sw:domain', domain=domain) }}" class="badge badge-neutral">{{ domain }}</a>
+        <h1 class="text-2xl font-bold">LLM work reports</h1>
+    </div>
+    <p class="text-sm text-base-content/60 mb-6">
+        Export a package with <code>dpm export</code>, give it to the model, then import the report it
+        returns. Nothing is recorded until you accept it here.
+    </p>
+    <div id="report-area">
+        {% include "sw_report_import.html" %}
+    </div>
+    {% include "sw_report_history.html" %}
+</main>
+{% endblock %}

@@ -10,12 +10,16 @@ exist for it, and it has no way to write back.  Items are split into:
 A YAML front-matter manifest records the package id and each criterion's
 updated_time, so a returned report can later be checked for staleness.
 """
+import json
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
+from sqlmodel import Session, select
+
 from dpm.store.wrappers import ModelDB, TaskRecord
-from dpm.store.sw_models import CRITERIA_REQUIRED_GUARDRAILS, CriterionStatus, GuardrailType
+from dpm.store.sw_models import (CRITERIA_REQUIRED_GUARDRAILS, CriterionStatus, GuardrailType,
+                                  WorkPackageLog)
 from dpm.store.sw_wrappers import CriterionRecord, StoryRecord
 
 STATUS_MARK = {
@@ -63,6 +67,8 @@ class WorkPackage:
     work_task_ids: list[int]
     criterion_ids: list[int]
     warnings: list[str]
+    criteria_text: dict[int, str] = field(default_factory=dict)
+    exported_time: Optional[datetime] = None
 
     @property
     def approx_tokens(self) -> int:
@@ -306,7 +312,9 @@ class _Builder:
                            markdown="\n".join(front + body),
                            work_task_ids=work,
                            criterion_ids=sorted(self.criteria),
-                           warnings=self.warnings)
+                           warnings=self.warnings,
+                           criteria_text={cid: c.text for cid, c in self.criteria.items()},
+                           exported_time=self.now)
 
 
 def build_work_package(db: ModelDB, domain: str, spec: WorkPackageSpec,
@@ -314,3 +322,35 @@ def build_work_package(db: ModelDB, domain: str, spec: WorkPackageSpec,
     """Build a markdown work package. Raises PackageEmpty or PackageNotReady
     (both user-reportable) when the selection can't be exported."""
     return _Builder(db, domain, spec, now or datetime.now()).build()
+
+
+def get_package_log(db: ModelDB, package_id: str) -> Optional[WorkPackageLog]:
+    with Session(db.engine) as session:
+        return session.exec(select(WorkPackageLog).where(
+            WorkPackageLog.package_id == package_id)).first()
+
+
+def recent_package_logs(db: ModelDB, limit: int = 20) -> list[WorkPackageLog]:
+    with Session(db.engine) as session:
+        return list(session.exec(select(WorkPackageLog).order_by(
+            WorkPackageLog.exported_time.desc()).limit(limit)).all())  # type: ignore
+
+
+def export_work_package(db: ModelDB, domain: str, spec: WorkPackageSpec,
+                        now: Optional[datetime] = None) -> WorkPackage:
+    """Build a package and record it, so a returned report can be checked against
+    what the model saw. Package ids are unique per domain database."""
+    now = (now or datetime.now()).replace(microsecond=0)
+    while True:
+        package = build_work_package(db, domain, spec, now=now)
+        if get_package_log(db, package.package_id) is None:
+            break
+        now += timedelta(seconds=1)
+    with Session(db.engine) as session:
+        session.add(WorkPackageLog(package_id=package.package_id,
+                                   exported_time=now,
+                                   work_task_ids=json.dumps(package.work_task_ids),
+                                   criteria_snapshot=json.dumps(package.criteria_text),
+                                   markdown=package.markdown))
+        session.commit()
+    return package

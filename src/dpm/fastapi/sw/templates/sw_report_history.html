@@ -1,0 +1,44 @@
+<div id="report-history" class="grid md:grid-cols-2 gap-6 mt-8" {% if oob %}hx-swap-oob="true"{% endif %}>
+    <div>
+        <h2 class="text-sm font-medium text-base-content/60 mb-2">Exported packages</h2>
+        {% if packages %}
+        <table class="table table-xs">
+            <thead><tr><th>Package</th><th>Exported</th><th>Tasks</th><th>Criteria</th><th>Reports</th></tr></thead>
+            <tbody>
+            {% for p in packages %}
+            <tr>
+                <td><a class="link font-mono" target="_blank"
+                       href="{{ url_for('sw:package-markdown', domain=domain, package_id=p.log.package_id) }}">{{ p.log.package_id }}</a></td>
+                <td>{{ p.log.exported_time.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td>{{ p.task_count }}</td>
+                <td>{{ p.criteria_count }}</td>
+                <td>{{ p.imports or '' }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-sm italic text-base-content/50">None yet. Use <code>dpm export</code>.</p>
+        {% endif %}
+    </div>
+    <div>
+        <h2 class="text-sm font-medium text-base-content/60 mb-2">Imported reports</h2>
+        {% if reports %}
+        <table class="table table-xs">
+            <thead><tr><th>Imported</th><th>Package</th><th>Model</th><th>Applied</th></tr></thead>
+            <tbody>
+            {% for r in reports %}
+            <tr>
+                <td>{{ r.log.imported_time.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td class="font-mono">{{ r.log.package_id or '—' }}</td>
+                <td>{{ r.log.model }}</td>
+                <td>{{ r.applied }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-sm italic text-base-content/50">None yet.</p>
+        {% endif %}
+    </div>
+</div>

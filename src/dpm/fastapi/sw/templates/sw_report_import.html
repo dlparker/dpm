@@ -1,0 +1,25 @@
+<form hx-post="{{ url_for('sw:report-review', domain=domain) }}"
+      hx-target="#report-area"
+      hx-swap="innerHTML"
+      hx-encoding="multipart/form-data"
+      class="card bg-base-200 p-4 space-y-3 report-import">
+    <h2 class="font-semibold">Import a report</h2>
+    {% if error %}
+    <div class="alert alert-error text-sm py-2">{{ error }}</div>
+    {% endif %}
+    <textarea name="report" rows="10" class="textarea textarea-bordered w-full font-mono text-xs"
+              placeholder="Paste the report here (# Report WP-... / ## C12 / status: pass ...)"></textarea>
+    <div class="flex flex-wrap items-end gap-4">
+        <label class="form-control">
+            <span class="label-text text-xs">…or a file</span>
+            <input type="file" name="report_file" accept=".md,.txt,text/markdown,text/plain"
+                   class="file-input file-input-bordered file-input-sm">
+        </label>
+        <label class="form-control">
+            <span class="label-text text-xs">Model that wrote it</span>
+            <input type="text" name="model" value="{{ model }}" placeholder="e.g. qwen4_35B"
+                   class="input input-bordered input-sm">
+        </label>
+        <button type="submit" class="btn btn-primary btn-sm">Review</button>
+    </div>
+</form>
