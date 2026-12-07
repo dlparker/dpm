@@ -7,7 +7,7 @@ import logging
 from enum import StrEnum, auto
 
 from sqlalchemy import event
-from sqlmodel import SQLModel, Field, Session, create_engine, select, Relationship
+from sqlmodel import SQLModel, Field, Session, col, create_engine, select, Relationship
 from dpm.store.models import Blocker, Note, Project, Phase, Task
 
 log = logging.getLogger(__name__)
@@ -129,6 +129,7 @@ class ProjectRecord:
                 desc += "automatically. "
                 orphs = self.model_db.add_project(name="Orphans", description=desc)
             new_project = orphs
+        assert new_project is not None  # parent_id set, so the parent exists
 
         if len(phases) == 0:
             self.model_db.replace_task_project_refs(self.project_id, new_project.project_id)
@@ -240,8 +241,8 @@ class PhaseRecord:
         orig_id = self.phase_id
         self.model_db.replace_task_phase_refs(orig_id, None)
         follower = self.model_db.get_phase_that_follows(orig_id)
+        save_link_id = self._follows_id
         if follower:
-            save_link_id = self._follows_id
             follower._follows_id = None
             follower.save()
         self.model_db.delete_phase_record(self)
@@ -378,7 +379,9 @@ class TaskRecord:
 
     def save(self):
         if self.phase_id and not self.project_id:
-            self.project_id = self.phase.project_id
+            phase = self.phase
+            assert phase is not None, f"task {self.task_id} refers to missing phase {self.phase_id}"
+            self.project_id = phase.project_id
         new_rec = self.model_db.save_task_record(self)
         self._task.id = new_rec.task_id
         return True
@@ -558,24 +561,24 @@ class ModelDB:
 
     def get_tasks(self):
         with Session(self.engine) as session:
-            tasks = session.exec(select(Task).order_by(Task.id)).all()
+            tasks = session.exec(select(Task).order_by(col(Task.id))).all()
             return [TaskRecord(self, t) for t in tasks]
 
     def get_tasks_by_status(self, status):
         if status not in self.valid_status_values:
             raise Exception(f"Status not valid: {status}")
         with Session(self.engine) as session:
-            tasks = session.exec(select(Task).where(Task.status == status).order_by(Task.id)).all()
+            tasks = session.exec(select(Task).where(Task.status == status).order_by(col(Task.id))).all()
             return [TaskRecord(self, t) for t in tasks]
 
     def get_tasks_by_project_id(self, project_id):
         with Session(self.engine) as session:
-            tasks = session.exec(select(Task).where(Task.project_id == project_id).order_by(Task.id)).all()
+            tasks = session.exec(select(Task).where(Task.project_id == project_id).order_by(col(Task.id))).all()
             return [TaskRecord(self, t) for t in tasks]
 
     def get_tasks_by_phase_id(self, phase_id):
         with Session(self.engine) as session:
-            tasks = session.exec(select(Task).where(Task.phase_id == phase_id).order_by(Task.id)).all()
+            tasks = session.exec(select(Task).where(Task.phase_id == phase_id).order_by(col(Task.id))).all()
             return [TaskRecord(self, t) for t in tasks]
 
     def get_tasks_for_project(self, record):
@@ -769,14 +772,14 @@ class ModelDB:
             session.refresh(project)
             return ProjectRecord(self, project)
 
-    def get_project_by_id(self, project_id) -> ProjectRecord:
+    def get_project_by_id(self, project_id) -> Optional[ProjectRecord]:
         with Session(self.engine) as session:
             project = session.exec(select(Project).where(Project.id == project_id)).first()
             if project:
                 return ProjectRecord(self, project)
             return None
 
-    def get_project_by_name(self, name) -> ProjectRecord:
+    def get_project_by_name(self, name) -> Optional[ProjectRecord]:
         with Session(self.engine) as session:
             project = session.exec(select(Project).where(Project.name_lower == name.lower())).first()
             if project:
@@ -852,7 +855,7 @@ class ModelDB:
                   name:str,
                   description:Optional[str]=None,
                   project_id:Optional[int]=None,
-                  project: Optional[Project]=None,
+                  project: Optional[ProjectRecord]=None,
                   follows_id: Optional[int]=None) -> PhaseRecord:
         return self._save_phase(name=name, description=description, phase_id=None,
                                 project_id=project_id, project=project, follows_id=follows_id)
@@ -870,12 +873,13 @@ class ModelDB:
                 project_id = project.project_id
 
             proj = session.exec(select(Project).where(Project.id == project_id)).first()
-            if not proj:
+            if not proj or proj.id is None:
                 raise Exception(f"Invalid project id supplied")
+            project_id = proj.id
 
             if follows_id is None:
                 last_phase = session.exec(
-                    select(Phase).where(Phase.project_id == project_id).order_by(Phase.position.desc())
+                    select(Phase).where(Phase.project_id == project_id).order_by(col(Phase.position).desc())
                 ).first()
                 if not last_phase:
                     position = 1.0
@@ -897,7 +901,7 @@ class ModelDB:
                         Phase.project_id == project_id,
                         Phase.id != phase_id,
                         Phase.position > follows_phase.position
-                    ).order_by(Phase.position) # type: ignore
+                    ).order_by(col(Phase.position)) # type: ignore
                 ).first()
                 if not next_phase:
                     position = follows_phase.position + 1.0
@@ -932,7 +936,7 @@ class ModelDB:
                 session.refresh(phase)
                 return PhaseRecord(self, phase, follows_id)
 
-    def get_phase_by_id(self, phase_id) -> PhaseRecord:
+    def get_phase_by_id(self, phase_id) -> Optional[PhaseRecord]:
         with Session(self.engine) as session:
             phase = session.exec(select(Phase).where(Phase.id == phase_id)).first()
             if not phase:
@@ -940,7 +944,7 @@ class ModelDB:
             follows_id = self._get_follows_id(session, phase)
             return PhaseRecord(self, phase, follows_id)
 
-    def get_phase_by_name(self, name) -> PhaseRecord:
+    def get_phase_by_name(self, name) -> Optional[PhaseRecord]:
         with Session(self.engine) as session:
             phase = session.exec(select(Phase).where(Phase.name_lower == name.lower())).first()
             if not phase:
@@ -948,19 +952,19 @@ class ModelDB:
             follows_id = self._get_follows_id(session, phase)
             return PhaseRecord(self, phase, follows_id)
 
-    def _get_follows_id(self, session, phase) -> int:
+    def _get_follows_id(self, session, phase) -> Optional[int]:
         prev = session.exec(
             select(Phase).where(
                 Phase.project_id == phase.project_id,
                 Phase.position < phase.position
-            ).order_by(Phase.position.desc())
+            ).order_by(col(Phase.position).desc())
         ).first()
         return prev.id if prev else None
 
     def get_phases_by_project_id(self, project_id)  -> list[PhaseRecord]:
         with Session(self.engine) as session:
             phases = session.exec(
-                select(Phase).where(Phase.project_id == project_id).order_by(Phase.position)
+                select(Phase).where(Phase.project_id == project_id).order_by(col(Phase.position))
             ).all()
             result = []
             for phase in phases:
@@ -968,7 +972,7 @@ class ModelDB:
                 result.append(PhaseRecord(self, phase, follows_id))
             return result
 
-    def get_phase_that_follows(self, follows_phase_id) -> PhaseRecord: 
+    def get_phase_that_follows(self, follows_phase_id) -> Optional[PhaseRecord]:
         with Session(self.engine) as session:
             phase = session.exec(select(Phase).where(Phase.id == follows_phase_id)).first()
             if not phase:
@@ -977,7 +981,7 @@ class ModelDB:
                 select(Phase).where(
                     Phase.project_id == phase.project_id,
                     Phase.position > phase.position
-                ).order_by(Phase.position)
+                ).order_by(col(Phase.position))
             ).first()
             if not next_phase:
                 return None
@@ -1009,7 +1013,7 @@ class ModelDB:
     def move_phase_and_tasks_to_project(self, phase_id, new_project_id)  -> PhaseRecord:
         with Session(self.engine) as session:
             last_phase = session.exec(
-                select(Phase).where(Phase.project_id == new_project_id).order_by(Phase.position.desc())
+                select(Phase).where(Phase.project_id == new_project_id).order_by(col(Phase.position).desc())
             ).first()
             if not last_phase:
                 position = 1.0
@@ -1077,21 +1081,21 @@ class ModelDB:
     def get_notes_for_project(self, record: "ProjectRecord") -> list["NoteRecord"]:
         with Session(self.engine) as session:
             notes = session.exec(
-                select(Note).where(Note.project_id == record.project_id).order_by(Note.id)
+                select(Note).where(Note.project_id == record.project_id).order_by(col(Note.id))
             ).all()
             return [NoteRecord(self, n) for n in notes]
 
     def get_notes_for_phase(self, record: "PhaseRecord") -> list["NoteRecord"]:
         with Session(self.engine) as session:
             notes = session.exec(
-                select(Note).where(Note.phase_id == record.phase_id).order_by(Note.id)
+                select(Note).where(Note.phase_id == record.phase_id).order_by(col(Note.id))
             ).all()
             return [NoteRecord(self, n) for n in notes]
 
     def get_notes_for_task(self, record: "TaskRecord") -> list["NoteRecord"]:
         with Session(self.engine) as session:
             notes = session.exec(
-                select(Note).where(Note.task_id == record.task_id).order_by(Note.id)
+                select(Note).where(Note.task_id == record.task_id).order_by(col(Note.id))
             ).all()
             return [NoteRecord(self, n) for n in notes]
 
@@ -1169,7 +1173,10 @@ class ModelDB:
         for project in self.get_projects():
             if project.parent_id is None:
                 continue
-            n_parent = otb.get_project_by_name(project.parent.name)
+            parent = project.parent
+            assert parent is not None
+            n_parent = otb.get_project_by_name(parent.name)
+            assert n_parent is not None  # parents were copied first
             new_proj = Project(
                 name=project.name,
                 name_lower=project.name.lower(),
@@ -1182,6 +1189,7 @@ class ModelDB:
 
         for project in self.get_projects():
             new_project = otb.get_project_by_name(project.name)
+            assert new_project is not None  # copied above
             for phase in project.get_phases():
                 new_phase = otb.add_phase(
                     name=phase.name,
@@ -1208,6 +1216,7 @@ class ModelDB:
 
         for o_task in self.get_tasks():
             n_task = otb.get_task_by_name(o_task.name)
+            assert n_task is not None  # copied above
             for o_b_task in o_task.get_blockers():
                 n_b_task = otb.get_task_by_name(o_b_task.name)
                 n_task.add_blocker(n_b_task)

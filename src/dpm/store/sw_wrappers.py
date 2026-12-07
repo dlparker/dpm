@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from sqlmodel import Session, select, func
+from sqlmodel import Session, col, select, func
 from dpm.store.sw_models import GuardrailType, Vision, Subsystem, Deliverable, Epic, Story, SWTask
 from dpm.store.sw_models import (Criterion, CriterionStatus, VerifyMethod,
                                  CRITERIA_REQUIRED_GUARDRAILS)
@@ -199,11 +199,13 @@ class EpicRecord(ProjectRecord):
 
     @property
     def project(self) -> ProjectRecord:
-        return self.model_db.get_project_by_id(self.project_id)
+        project = self.model_db.get_project_by_id(self.project_id)
+        assert project is not None, f"epic {self.epic_id} has no project row"
+        return project
 
     @property
     def project_model(self) -> Project:
-        return self.model_db.get_project_by_id(self.project_id)._project
+        return self.project._project
 
     def save(self):
         super().save()
@@ -516,6 +518,7 @@ class SWModelDB:
         reason, open_items = self._task_block_reason(task_id)
         if reason:
             task = self.model_db.get_task_by_id(task_id)
+            assert task is not None
             raise CriteriaUnmet(f"cannot mark task '{task.name}' Done: {reason}", open_items)
 
     # --- Lookup by SW ID ---
@@ -610,40 +613,40 @@ class SWModelDB:
 
     def get_visions(self) -> list[VisionRecord]:
         with Session(self.model_db.engine) as session:
-            visions = session.exec(select(Vision).order_by(Vision.id)).all()
+            visions = session.exec(select(Vision).order_by(col(Vision.id))).all()
             return [VisionRecord(self.model_db, v) for v in visions]
 
     def get_subsystems(self, vision: Optional[VisionRecord] = None) -> list[SubsystemRecord]:
         with Session(self.model_db.engine) as session:
             if vision:
                 # Subsystems whose Project.parent_id == vision.project_id
-                stmt = select(Subsystem).join(Project, Subsystem.project_id == Project.id).where(
+                stmt = select(Subsystem).join(Project, col(Subsystem.project_id) == col(Project.id)).where(
                     Project.parent_id == vision.project_id
-                ).order_by(Subsystem.id)
+                ).order_by(col(Subsystem.id))
             else:
-                stmt = select(Subsystem).order_by(Subsystem.id)
+                stmt = select(Subsystem).order_by(col(Subsystem.id))
             subsystems = session.exec(stmt).all()
             return [SubsystemRecord(self.model_db, s) for s in subsystems]
 
     def get_deliverables(self, parent: Optional[ProjectRecord] = None) -> list[DeliverableRecord]:
         with Session(self.model_db.engine) as session:
             if parent:
-                stmt = select(Deliverable).join(Project, Deliverable.project_id == Project.id).where(
+                stmt = select(Deliverable).join(Project, col(Deliverable.project_id) == col(Project.id)).where(
                     Project.parent_id == parent.project_id
-                ).order_by(Deliverable.id)
+                ).order_by(col(Deliverable.id))
             else:
-                stmt = select(Deliverable).order_by(Deliverable.id)
+                stmt = select(Deliverable).order_by(col(Deliverable.id))
             deliverables = session.exec(stmt).all()
             return [DeliverableRecord(self.model_db, d) for d in deliverables]
 
     def get_epics(self, parent: Optional[ProjectRecord] = None) -> list[EpicRecord]:
         with Session(self.model_db.engine) as session:
             if parent:
-                stmt = select(Epic).join(Project, Epic.project_id == Project.id).where(
+                stmt = select(Epic).join(Project, col(Epic.project_id) == col(Project.id)).where(
                     Project.parent_id == parent.project_id
-                ).order_by(Epic.id)
+                ).order_by(col(Epic.id))
             else:
-                stmt = select(Epic).order_by(Epic.id)
+                stmt = select(Epic).order_by(col(Epic.id))
             epics = session.exec(stmt).all()
             return [EpicRecord(self.model_db, e) for e in epics]
 
@@ -651,11 +654,11 @@ class SWModelDB:
         with Session(self.model_db.engine) as session:
             if epic:
                 # Stories whose Phase.project_id == epic.project_id
-                stmt = select(Story).join(Phase, Story.phase_id == Phase.id).where(
+                stmt = select(Story).join(Phase, col(Story.phase_id) == col(Phase.id)).where(
                     Phase.project_id == epic.project_id
-                ).order_by(Story.id)
+                ).order_by(col(Story.id))
             else:
-                stmt = select(Story).order_by(Story.id)
+                stmt = select(Story).order_by(col(Story.id))
             stories = session.exec(stmt).all()
             return [StoryRecord(self.model_db, s) for s in stories]
 
@@ -663,15 +666,15 @@ class SWModelDB:
                     epic: Optional[EpicRecord] = None) -> list[SWTaskRecord]:
         with Session(self.model_db.engine) as session:
             if story:
-                stmt = select(SWTask).join(Task, SWTask.task_id == Task.id).where(
+                stmt = select(SWTask).join(Task, col(SWTask.task_id) == col(Task.id)).where(
                     Task.phase_id == story.phase_id
-                ).order_by(SWTask.id)
+                ).order_by(col(SWTask.id))
             elif epic:
-                stmt = select(SWTask).join(Task, SWTask.task_id == Task.id).where(
+                stmt = select(SWTask).join(Task, col(SWTask.task_id) == col(Task.id)).where(
                     Task.project_id == epic.project_id
-                ).order_by(SWTask.id)
+                ).order_by(col(SWTask.id))
             else:
-                stmt = select(SWTask).order_by(SWTask.id)
+                stmt = select(SWTask).order_by(col(SWTask.id))
             swtasks = session.exec(stmt).all()
             return [SWTaskRecord(self.model_db, t) for t in swtasks]
 
