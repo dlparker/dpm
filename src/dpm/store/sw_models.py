@@ -1,4 +1,5 @@
 from datetime import datetime
+from pydantic import NaiveDatetime  # naive local times; SQLModel>=0.0.47 otherwise requires tz-aware
 from enum import StrEnum, auto
 from typing import Optional, TYPE_CHECKING
 from sqlmodel import SQLModel, Field, Relationship
@@ -94,9 +95,9 @@ class Criterion(SQLModel, table=True):
     method: Optional[VerifyMethod] = None
     evidence: Optional[str] = None
     verified_by: Optional[str] = None
-    verified_time: Optional[datetime] = None
-    created_time: Optional[datetime] = Field(default_factory=datetime.now)
-    updated_time: Optional[datetime] = Field(default_factory=datetime.now)
+    verified_time: Optional[NaiveDatetime] = None
+    created_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
+    updated_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
 
     task_id: Optional[int] = Field(default=None, foreign_key="task.id", index=True)
     phase_id: Optional[int] = Field(default=None, foreign_key="phase.id", index=True)
@@ -108,7 +109,7 @@ class WorkPackageLog(SQLModel, table=True):
     checked against what the model actually saw."""
     id: Optional[int] = Field(default=None, primary_key=True)
     package_id: str = Field(index=True, unique=True)
-    exported_time: datetime
+    exported_time: NaiveDatetime
     work_task_ids: str          # JSON list of task ids
     criteria_snapshot: str      # JSON {criterion_id: text} at export time
     markdown: str
@@ -119,6 +120,6 @@ class WorkReportLog(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     package_id: Optional[str] = Field(default=None, index=True)
     model: str
-    imported_time: datetime = Field(default_factory=datetime.now)
+    imported_time: NaiveDatetime = Field(default_factory=datetime.now)
     applied_criteria: str       # JSON list of criterion ids whose results were accepted
     markdown: str

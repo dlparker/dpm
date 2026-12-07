@@ -24,7 +24,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "jinja2-fragments>=1.11.0",
     "python-multipart>=0.0.21",
-    "sqlmodel>=0.0.31",
+    "sqlmodel>=0.0.47",
     "uvicorn>=0.40.0",
 ]
 [project.scripts]

@@ -1,6 +1,7 @@
 from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime
+from pydantic import NaiveDatetime  # naive local times; SQLModel>=0.0.47 otherwise requires tz-aware
 from typing import Optional
 import json
 import logging
@@ -26,7 +27,7 @@ class Project(SQLModel, table=True):
     name: str = Field(index=True, unique=True)
     name_lower: str = Field(index=True, unique=True)
     description: Optional[str] = None
-    save_time: Optional[datetime] = Field(default_factory=datetime.now)
+    save_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
     parent_id: Optional[int] = Field(default=None, foreign_key="project.id")
 
     # Relationships
@@ -47,7 +48,7 @@ class Phase(SQLModel, table=True):
     description: Optional[str] = None
     project_id: int = Field(foreign_key="project.id")
     position: float = Field(default=1.0)
-    save_time: Optional[datetime] = Field(default_factory=datetime.now)
+    save_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
 
     # Relationships
     project: Optional[Project] = Relationship(back_populates="phases")
@@ -65,7 +66,7 @@ class Task(SQLModel, table=True):
     description: Optional[str] = None
     project_id: Optional[int] = Field(default=None, foreign_key="project.id")
     phase_id: Optional[int] = Field(default=None, foreign_key="phase.id")
-    save_time: Optional[datetime] = Field(default_factory=datetime.now)
+    save_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
 
     # Relationships
     project: Optional[Project] = Relationship(back_populates="tasks")
@@ -80,8 +81,8 @@ class Note(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     title: Optional[str] = None
     body: str
-    created_time: Optional[datetime] = Field(default_factory=datetime.now)
-    updated_time: Optional[datetime] = Field(default_factory=datetime.now)
+    created_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
+    updated_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
     project_id: Optional[int] = Field(default=None, foreign_key="project.id")
     phase_id: Optional[int] = Field(default=None, foreign_key="phase.id")
     task_id: Optional[int] = Field(default=None, foreign_key="task.id")
