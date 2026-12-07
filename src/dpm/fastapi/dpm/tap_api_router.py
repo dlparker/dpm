@@ -1,8 +1,9 @@
-"""Talk And Point (TAP) focus API for standalone DPM.
+"""Talk And Point (TAP) focus API.
 
 TAP lets the voice side of the assistant (Gibbon) learn which task the user is
-looking at, so spoken commands like "mark this done" have a target. VBoss has
-its own copy of this service; this one serves DPM when it runs on its own.
+looking at, so spoken commands like "mark this done" have a target. The host
+server (DPMServer or VBoss) owns the focus as `server.tap_focus`; mount this
+router under /tap/api.
 """
 import time
 import uuid
@@ -43,8 +44,9 @@ class TAPAPIService:
                                    response_model=TAPFocusResponse)
         return self._router
 
-    def _focus(self, task_id: int) -> TAPFocus:
-        """The current focus, created on the default domain if there is none yet."""
+    def get_focus(self, task_id: int = 1) -> TAPFocus:
+        """The current focus, created on the default domain (pointing at task_id)
+        if there is none yet."""
         focus: Optional[TAPFocus] = self.server.tap_focus
         if focus is None:
             domain = self.dpm_manager.get_default_domain()
@@ -53,10 +55,10 @@ class TAPAPIService:
         return focus
 
     async def get_tap_focus(self) -> TAPFocusResponse:
-        focus = self._focus(task_id=1)
+        focus = self.get_focus()
         return TAPFocusResponse(task_id=focus.state['task_id'], uuid=focus.focus_id)
 
     async def set_tap_task(self, task_id: int) -> TAPFocusResponse:
-        focus = self._focus(task_id=task_id)
+        focus = self.get_focus(task_id=task_id)
         focus.state['task_id'] = task_id
         return TAPFocusResponse(task_id=focus.state['task_id'], uuid=focus.focus_id)

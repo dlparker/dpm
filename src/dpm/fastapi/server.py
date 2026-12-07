@@ -29,7 +29,7 @@ from dpm.fastapi.sw.ui_criteria_router import SWCriteriaRouter
 from dpm.fastapi.sw.ui_report_router import SWReportRouter
 from dpm.fastapi.sw.ui_kanban_router import SWKanbanRouter
 from dpm.fastapi.standalone.ui_router import UIRouter
-from dpm.fastapi.standalone.api_router import TAPAPIService, TAPFocus
+from dpm.fastapi.dpm.tap_api_router import TAPAPIService, TAPFocus
 
 logger = logging.getLogger("dpm fastapi server")
 

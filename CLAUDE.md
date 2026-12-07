@@ -96,6 +96,10 @@ Entry point `dpm = "dpm.cli:main"`. It uses `DomainCatalog` directly, with no se
 
 `PMDBUIRouter` serves HTMX-driven HTML using Jinja2 templates with `jinja2-fragments` for partial page updates. Tailwind CSS + daisyUI for styling. Kanban board with drag-and-drop task movement between phases/statuses.
 
+### TAP focus (`fastapi/dpm/tap_api_router.py`)
+
+`TAPAPIService` implements Talk And Point: it records which task the user is focused on, so voice commands routed by Gibbon have a target. The host server holds the focus as `server.tap_focus` (a `TAPFocus`) and mounts the router at `/tap/api`. Both `DPMServer` and VBoss use it, so it lives in `dpm/` rather than `standalone/`.
+
 ### SW routers (`fastapi/sw/`)
 
 An embedding app must mount all of these. `DPMServer` mounts them for standalone use.
