@@ -120,4 +120,4 @@ Async mode is set to `auto` in pytest.ini (`asyncio_mode = auto`).
 
 - Python >= 3.12
 - FastAPI, SQLModel (SQLAlchemy + Pydantic), Jinja2 + jinja2-fragments
-- Dev: pytest, pytest-asyncio, pytest-cov, httpx, ipdb
+- Dev: pytest, pytest-asyncio, pytest-cov, httpx2 (for Starlette's TestClient), ipdb
