@@ -45,6 +45,7 @@ class PMDBKanbanRouter:
                 base_url = request.url_for("pm:kanban-board", domain=last_domain)
                 return RedirectResponse(url=f"{base_url}?project_id={phase.project_id}&phase_id={phase.phase_id}")
 
+            assert project is not None  # both None returned above
             base_url = request.url_for("pm:kanban-board", domain=last_domain)
             return RedirectResponse(url=f"{base_url}?project_id={project.project_id}")
 

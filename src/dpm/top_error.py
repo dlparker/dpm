@@ -20,41 +20,41 @@ class TopLevelCallback(Protocol): # pragma: no cover
     async def on_error(self, error_dict: dict):
         pass
     
-class TopLevelCallbackSync(TopLevelCallback):  # pragma: no cover
+class TopLevelCallbackSync(Protocol):  # pragma: no cover
 
     def on_error(self, error_dict: dict):
         pass
     
 class CleanShutdown:  # pragma: no cover
     
-    async def shutdown(self, message: str = None):
+    async def shutdown(self, message: Optional[str] = None):
         pass
     
-class CleanShutdownSync(CleanShutdown):  # pragma: no cover
+class CleanShutdownSync:  # pragma: no cover
 
-    def shutdown(self, message: str = None):
+    def shutdown(self, message: Optional[str] = None):
         pass
 
 class ForcedShutdown:
 
-    async def shutdown(self, message: str = None):  # pragma: no cover
+    async def shutdown(self, message: Optional[str] = None):  # pragma: no cover
         pass
 
-class ForcedShutdownSync(ForcedShutdown):
+class ForcedShutdownSync:
 
-    def shutdown(self, message: str = None):  # pragma: no cover
+    def shutdown(self, message: Optional[str] = None):  # pragma: no cover
         pass
 
 
 class TopErrorHandler:
 
     def __init__(self,
-                 top_level_callback: TopLevelCallback=None,
-                 clean_shutdown: CleanShutdown=None,
-                 forced_shutdown: ForcedShutdown=None,
-                 top_level_callback_sync: TopLevelCallbackSync=None,
-                 clean_shutdown_sync: CleanShutdownSync=None,
-                 forced_shutdown_sync: ForcedShutdownSync=None,
+                 top_level_callback: Optional[TopLevelCallback] = None,
+                 clean_shutdown: Optional[CleanShutdown] = None,
+                 forced_shutdown: Optional[ForcedShutdown] = None,
+                 top_level_callback_sync: Optional[TopLevelCallbackSync] = None,
+                 clean_shutdown_sync: Optional[CleanShutdownSync] = None,
+                 forced_shutdown_sync: Optional[ForcedShutdownSync] = None,
                  logger = None):
         self.top_level_callback = top_level_callback
         self.clean_shutdown = clean_shutdown
@@ -68,7 +68,7 @@ class TopErrorHandler:
         self.async_error_handled = False
         self.sync_error_handled = False
 
-    async def handle_error(self, task: asyncio.Task, exc: Exception):
+    async def handle_error(self, task: asyncio.Task, exc: BaseException):
         trace_string = traceback.format_exception(exc)
         error_dict = dict(exception=exc, trace_string=trace_string, task=task)
         self.async_error_dict = error_dict

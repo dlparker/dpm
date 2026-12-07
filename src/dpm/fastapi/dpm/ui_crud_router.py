@@ -576,7 +576,7 @@ class PMDBCrudRouter:
 
             # Parse blocker IDs from form data
             form_data = await request.form()
-            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if bid]
+            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid]
 
             try:
                 task = db.add_task(
@@ -658,7 +658,7 @@ class PMDBCrudRouter:
 
             # Parse blocker IDs from form data
             form_data = await request.form()
-            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if bid] # type: ignore
+            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid] # type: ignore
 
             try:
                 task = db.add_task(
@@ -778,7 +778,7 @@ class PMDBCrudRouter:
 
             # Parse blocker IDs from form data (multi-select checkboxes)
             form_data = await request.form()
-            new_blocker_ids = set(int(bid) for bid in form_data.getlist("blocker_ids") if bid)
+            new_blocker_ids = set(int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid)
 
             try:
                 task.name = name
