@@ -26,6 +26,11 @@ pyright src/
 
 # Run standalone server
 uvicorn dpm.fastapi.server:app
+
+# CLI (config from -c or $DPM_CONFIG; -d DOMAIN if more than one software domain)
+dpm tree [--all]                              # epics > stories > tasks with ids and AC counts
+dpm export -s S12 | -t T41,T42 [-x T38] [-g GOAL] [--out-of-scope TEXT] [--notes] [--force] [-o FILE]
+dpm review REPORT.md [--apply] [-m MODEL] [--accept C12,C14]
 ```
 
 Package management uses **uv**. Build system is **hatchling**.
@@ -59,6 +64,29 @@ Three tiers in `src/dpm/store/`:
 - `GuardrailType` enum: PRODUCTION, MVP, PROTOTYPE, POC, STUDY, RESEARCH
 - `DomainMode.SOFTWARE` activates this overlay for a domain
 - `SWModelDB` wraps `ModelDB` and adds the SW-specific creation methods
+- `SWModelDB.migrate()` runs on every `ModelDB.open()`; put schema/data fixes for existing databases there (new tables need nothing, `create_all` adds them)
+
+### Acceptance criteria and story status
+
+- `Criterion` (in `sw_models.py`) belongs to exactly one task, story (phase) or project, and has status pending/pass/fail/waived plus method, evidence and `verified_by`. Waived requires evidence.
+- Completion gate: moving a task or story to Done raises `CriteriaUnmet` (user-reportable; the UI and API turn it into a message or a 409) unless all its criteria pass or are waived. PRODUCTION and MVP guardrails (`CRITERIA_REQUIRED_GUARDRAILS`) also require at least one criterion. A story also needs all its tasks Done.
+- Reopen rules: changing a criterion of a Done item, or adding an unfinished task to a Done story, sets it back to `Doing`. Editing criterion text clears its verification.
+- `Story.status` is a real column, using the same values as `Task.status` (`ToDo`, `Doing`, `Done`).
+- `verified_by` conventions: `human:ui`, and `llm:<model> (accepted by human:ui|human:cli)` for imported LLM results.
+
+### LLM work packages (`store/work_package.py`, `store/work_report.py`)
+
+LLM workers get read-only, scoped context as a markdown file rather than access to DPM.
+
+- `export_work_package()` builds a package with these sections: front-matter manifest, Work, Context (read only), Out of scope, Instructions, Report format. It also logs the package to `WorkPackageLog`, including each criterion's wording at export time.
+- A work task with no criteria refuses export (`PackageNotReady`) when its guardrail requires criteria; `force` overrides. Notes are excluded unless asked for.
+- `parse_report()` reads the report the model returns. It is tolerant and never raises on bad input.
+- `review_report()` flags results a human should check: criterion reworded since export, would replace a human verification, no evidence, not in the package, unknown id.
+- `apply_decisions()` validates every decision first, records only the accepted ones, and logs the report to `WorkReportLog`.
+
+### CLI (`src/dpm/cli.py`)
+
+Entry point `dpm = "dpm.cli:main"`. It uses `DomainCatalog` directly, with no server. `run(argv, out, err)` returns an exit code, which makes it testable: 2 for usage or input errors, 3 for a package that isn't ready.
 
 ### REST API (`fastapi/dpm/api_router.py`)
 
@@ -67,6 +95,20 @@ Three tiers in `src/dpm/store/`:
 ### UI (`fastapi/dpm/ui_router.py`)
 
 `PMDBUIRouter` serves HTMX-driven HTML using Jinja2 templates with `jinja2-fragments` for partial page updates. Tailwind CSS + daisyUI for styling. Kanban board with drag-and-drop task movement between phases/statuses.
+
+### SW routers (`fastapi/sw/`)
+
+An embedding app must mount all of these. `DPMServer` mounts them for standalone use.
+
+| Router | File | Mount | Purpose |
+|---|---|---|---|
+| `SWUIRouter` | `ui_router.py` | `/sw` | SW detail pages, edit/create modals (story status select, Done-gate errors) |
+| `SWKanbanRouter` | `ui_kanban_router.py` | `/sw` | SW kanban; AC badges; refused Done moves snap back with a toast |
+| `SWCriteriaRouter` | `ui_criteria_router.py` | `/sw` | Criteria panel/modal: add, edit, verify, delete, `prompt.md` export |
+| `SWReportRouter` | `ui_report_router.py` | `/sw` | `/sw/{domain}/reports`: import an LLM report, review, apply; package/import history |
+| `SWAPIService` | `api_router.py` | `/api` | REST for criteria (`/api/{domain}/tasks/{id}/criteria`, `criteria/{cid}/verify`, ...) and story status |
+
+`criteria_markdown.py` renders criteria as markdown and is shared by the API and UI, so neither depends on the other being mounted.
 
 ## Test Patterns
 
