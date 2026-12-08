@@ -1,0 +1,16 @@
+{# Acceptance criteria summary for a task in a list. Expects `task` (SWTaskRecord). #}
+{% set cs = task.criteria %}
+<span class="ml-auto flex items-center gap-1">
+{% if cs %}
+    {% set n_ok = cs|selectattr('is_satisfied')|list|length %}
+    {% set n_fail = cs|selectattr('status', 'equalto', 'fail')|list|length %}
+    {% set n_pending = cs|selectattr('status', 'equalto', 'pending')|list|length %}
+    {% if n_fail %}<span class="badge badge-error badge-xs" title="criteria failed">{{ n_fail }} fail</span>{% endif %}
+    {% if n_pending %}<span class="badge badge-ghost badge-xs" title="criteria not yet verified">{{ n_pending }} pending</span>{% endif %}
+    <span class="badge badge-xs {{ 'badge-success' if n_ok == cs|length else 'badge-outline' }}"
+          title="acceptance criteria passed or waived / total">AC {{ n_ok }}/{{ cs|length }}</span>
+{% elif task.completion_block_reason %}
+    <span class="badge badge-xs badge-warning badge-outline"
+          title="this guardrail level requires acceptance criteria before Done">no AC</span>
+{% endif %}
+</span>

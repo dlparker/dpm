@@ -94,6 +94,7 @@
                 {% else %}
                 <span class="badge badge-ghost badge-xs">{{ task.status }}</span>
                 {% endif %}
+                {% include "_task_criteria_badges.html" %}
             </li>
             {% endfor %}
         </ul>

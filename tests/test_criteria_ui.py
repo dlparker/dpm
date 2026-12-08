@@ -265,3 +265,23 @@ def test_kanban_move_to_done_gated(ui):
     res = c.post(f"/sw/{d}/board/move-task", data={"task_id": tid, "new_status": "Done"})
     assert "moved successfully" in res.text
     assert ui["sw"].get_swtask_by_id(tid).status == "Done"
+
+
+def test_story_page_task_criteria_badges(ui):
+    from dpm.store.sw_models import CriterionStatus
+    task, story = ui["task"], ui["story"]
+    a, b, c, d = (task.add_criterion(t) for t in "abcd")
+    a.verify(CriterionStatus.PASS)
+    b.verify(CriterionStatus.WAIVED, evidence="n/a")
+    c.verify(CriterionStatus.FAIL)
+    page = ui["client"].get(f"/sw/{ui['d']}/story/{story.story_id}").text
+    assert "AC 2/4" in page and "1 fail" in page and "1 pending" in page
+    c.verify(CriterionStatus.PASS)
+    d.verify(CriterionStatus.PASS)
+    page = ui["client"].get(f"/sw/{ui['d']}/story/{story.story_id}").text
+    assert "AC 4/4" in page and "fail</span>" not in page and "pending</span>" not in page
+
+
+def test_story_page_flags_task_missing_required_criteria(ui):
+    page = ui["client"].get(f"/sw/{ui['d']}/story/{ui['story'].story_id}").text
+    assert "no AC" in page          # Task1 is PRODUCTION: criteria required
