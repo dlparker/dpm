@@ -4,6 +4,8 @@ import logging
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from dpm.fastapi.dpm.blocker_choices import (blocker_loop_message, blocker_options,
+                                              current_blocker_ids, parse_blocker_ids, set_blockers)
 from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.store.wrappers import ModelDB
@@ -538,14 +540,14 @@ class PMDBCrudRouter:
                 raise HTTPException(status_code=404, detail="Project not found")
             self.dpm_manager.set_last_project(domain, project)
 
-            available_tasks = db.get_tasks()
 
             context = {
                 "request": request,
                 "domain": domain,
                 "project": project,
                 "phase": None,
-                "available_tasks": available_tasks,
+                "blocker_options": blocker_options(db),
+                "blocker_ids": [],
             }
             is_htmx = request.headers.get("HX-Request") == "true"
             if is_htmx:
@@ -578,7 +580,7 @@ class PMDBCrudRouter:
 
             # Parse blocker IDs from form data
             form_data = await request.form()
-            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid]
+            blocker_ids = parse_blocker_ids(form_data)
 
             try:
                 task = db.add_task(
@@ -589,11 +591,7 @@ class PMDBCrudRouter:
                     phase_id=None
                 )
 
-                # Add blockers
-                for bid in blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.add_blocker(blocker_task)
+                set_blockers(db, task, blocker_ids)
 
                 self.dpm_manager.set_last_task(domain, task)
                 context = {
@@ -620,14 +618,14 @@ class PMDBCrudRouter:
                 raise HTTPException(status_code=404, detail="Phase not found")
             self.dpm_manager.set_last_phase(domain, phase)
             project = db.get_project_by_id(phase.project_id)
-            available_tasks = db.get_tasks()
 
             context = {
                 "request": request,
                 "domain": domain,
                 "project": project,
                 "phase": phase,
-                "available_tasks": available_tasks,
+                "blocker_options": blocker_options(db),
+                "blocker_ids": [],
             }
             is_htmx = request.headers.get("HX-Request") == "true"
             if is_htmx:
@@ -660,7 +658,7 @@ class PMDBCrudRouter:
 
             # Parse blocker IDs from form data
             form_data = await request.form()
-            blocker_ids = [int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid] # type: ignore
+            blocker_ids = parse_blocker_ids(form_data)
 
             try:
                 task = db.add_task(
@@ -671,11 +669,7 @@ class PMDBCrudRouter:
                     phase_id=phase_id
                 )
 
-                # Add blockers
-                for bid in blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.add_blocker(blocker_task)
+                set_blockers(db, task, blocker_ids)
 
                 self.dpm_manager.set_last_task(domain, task)
                 context = {
@@ -722,11 +716,6 @@ class PMDBCrudRouter:
             projects = db.get_projects()
             current_project = db.get_project_by_id(task.project_id)
             phases = current_project.get_phases() if current_project else []
-            all_tasks = db.get_tasks()
-            # Filter out the current task from available blockers
-            available_tasks = [t for t in all_tasks if t.task_id != task_id]
-            current_blockers = task.get_blockers(only_not_done=False)
-            current_blocker_ids = [b.task_id for b in current_blockers]
 
             context = {
                 "request": request,
@@ -734,8 +723,8 @@ class PMDBCrudRouter:
                 "task": task,
                 "projects": projects,
                 "phases": phases,
-                "available_tasks": available_tasks,
-                "current_blocker_ids": current_blocker_ids,
+                "blocker_options": blocker_options(db, task_id),
+                "blocker_ids": current_blocker_ids(task),
             }
             is_htmx = request.headers.get("HX-Request") == "true"
             if is_htmx:
@@ -779,8 +768,11 @@ class PMDBCrudRouter:
                     phase_id_int = None
 
             # Parse blocker IDs from form data (multi-select checkboxes)
-            form_data = await request.form()
-            new_blocker_ids = set(int(bid) for bid in form_data.getlist("blocker_ids") if isinstance(bid, str) and bid)
+            new_blocker_ids = parse_blocker_ids(await request.form())
+            loop = blocker_loop_message(db, task, new_blocker_ids)
+            if loop:
+                return self.templates.TemplateResponse(
+                    "pm_form_result.html", {"request": request, "success": False, "message": loop})
 
             try:
                 task.name = name
@@ -790,21 +782,7 @@ class PMDBCrudRouter:
                 task.phase_id = phase_id_int
                 task.save()
 
-                # Update blockers - get current blockers and compute diff
-                current_blockers = task.get_blockers(only_not_done=False)
-                current_blocker_ids = set(b.task_id for b in current_blockers)
-
-                # Add new blockers
-                for bid in new_blocker_ids - current_blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.add_blocker(blocker_task)
-
-                # Remove old blockers
-                for bid in current_blocker_ids - new_blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.delete_blocker(blocker_task)
+                set_blockers(db, task, new_blocker_ids)
 
                 context = {
                     "request": request,

@@ -6,6 +6,8 @@ import logging
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from dpm.fastapi.dpm.blocker_choices import (blocker_loop_message, blocker_options,
+                                              current_blocker_ids, parse_blocker_ids, set_blockers)
 from dpm.fastapi.filters import install_filters
 from dpm.fastapi.ops import ServerOps
 from dpm.store.wrappers import ModelDB, TaskRecord
@@ -204,10 +206,6 @@ class PMDBKanbanRouter:
             projects = db.get_projects()
             current_project = db.get_project_by_id(task.project_id)
             phases = current_project.get_phases() if current_project else []
-            all_tasks = db.get_tasks()
-            available_tasks = [t for t in all_tasks if t.task_id != task_id]
-            current_blockers = task.get_blockers(only_not_done=False)
-            current_blocker_ids = [b.task_id for b in current_blockers]
 
             context = {
                 "request": request,
@@ -215,8 +213,8 @@ class PMDBKanbanRouter:
                 "task": task,
                 "projects": projects,
                 "phases": phases,
-                "available_tasks": available_tasks,
-                "current_blocker_ids": current_blocker_ids,
+                "blocker_options": blocker_options(db, task_id),
+                "blocker_ids": current_blocker_ids(task),
             }
             return self.templates.TemplateResponse("pm_task_edit_modal.html", context)
 
@@ -248,8 +246,11 @@ class PMDBKanbanRouter:
                     phase_id_int = None
 
             # Parse blocker IDs
-            form_data = await request.form()
-            new_blocker_ids = set(int(bid) for bid in form_data.getlist("blocker_ids") if bid) # type: ignore
+            new_blocker_ids = parse_blocker_ids(await request.form())
+            loop = blocker_loop_message(db, task, new_blocker_ids)
+            if loop:
+                return self.templates.TemplateResponse(
+                    "pm_kanban_message.html", {"request": request, "success": False, "message": loop})
 
             try:
                 task.name = name
@@ -259,19 +260,7 @@ class PMDBKanbanRouter:
                 task.phase_id = phase_id_int
                 task.save()
 
-                # Update blockers
-                current_blockers = task.get_blockers(only_not_done=False)
-                current_blocker_ids = set(b.task_id for b in current_blockers)
-
-                for bid in new_blocker_ids - current_blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.add_blocker(blocker_task)
-
-                for bid in current_blocker_ids - new_blocker_ids:
-                    blocker_task = db.get_task_by_id(bid)
-                    if blocker_task:
-                        task.delete_blocker(blocker_task)
+                set_blockers(db, task, new_blocker_ids)
 
                 # Return empty response with triggers to refresh board and close modal
                 response = HTMLResponse("")
