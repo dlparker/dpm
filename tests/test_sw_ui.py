@@ -1197,3 +1197,54 @@ def test_sw_edit_task_blockers(sw_app):
     assert "close-modal" not in res.headers.get("hx-trigger", "")
     assert _blocker_ids(db, task.task_id) == []
     assert db.get_task_by_id(task.task_id).name != "Renamed"                # nothing saved
+
+
+def test_sw_create_task_with_blockers(sw_app):
+    """The SW create form offers 'Blocked by' for tasks only, and sets the chosen blockers."""
+    client = TestClient(sw_app["app"])
+    d, sw, db = sw_app["domain_name"], sw_app["sw"], sw_app["db"]
+    story, task = sw_app["story"], sw_app["task"]
+
+    form = client.get(f"/sw/{d}/create-form/task?parent_type=story&parent_id={story.story_id}").text
+    assert f'name="blocker_ids" value="{task.task_id}"' in form
+    assert "Blocked by" not in client.get(f"/sw/{d}/create-form/story?parent_type=epic&parent_id=1").text
+
+    res = client.post(f"/sw/{d}/create", data={
+        "sw_type": "task", "name": "Needs task1", "parent_type": "story",
+        "parent_id": story.story_id, "blockers_present": "1", "blocker_ids": [str(task.task_id)]})
+    assert res.status_code == 200
+    new = db.get_task_by_name("Needs task1")
+    assert new is not None and _blocker_ids(db, new.task_id) == [task.task_id]
+
+
+def test_blocker_checklist_hides_done_tasks(sw_app):
+    """Done tasks are hidden behind a toggle, except ones already chosen as blockers."""
+    import re
+    from dpm.store.sw_models import GuardrailType
+    client = TestClient(sw_app["app"])
+    d, sw, db = sw_app["domain_name"], sw_app["sw"], sw_app["db"]
+    domain = sw_app["server"].dpm_manager.domain_catalog.pmdb_domains[d]
+    task, story = sw_app["task"], sw_app["story"]
+    done1 = sw.add_task(domain, "Finished one", story=story, guardrail_type=GuardrailType.POC)
+    done2 = sw.add_task(domain, "Finished two", story=story, guardrail_type=GuardrailType.POC)
+    for t in (done1, done2):
+        rec = db.get_task_by_id(t.task_id)
+        rec.status = "Done"
+        rec.save()
+    db.get_task_by_id(task.task_id).add_blocker(db.get_task_by_id(done2.task_id))
+
+    def row_classes(html, task_id):
+        m = re.search(r'<label class="([^"]*)">\s*<input type="checkbox" name="blocker_ids" value="%d"'
+                      % task_id, html)
+        assert m, task_id
+        return m.group(1)
+
+    edit = client.get(f"/sw/{d}/edit/task/{task.swtask_id}").text
+    assert "hidden" in row_classes(edit, done1.task_id)          # done, not chosen
+    assert "hidden" not in row_classes(edit, done2.task_id)      # done but already a blocker
+    assert "show 1 done task" in edit
+
+    create = client.get(f"/sw/{d}/create-form/task?parent_type=story&parent_id={story.story_id}").text
+    assert "hidden" in row_classes(create, done1.task_id)
+    assert "hidden" not in row_classes(create, task.task_id)     # not done: always shown
+    assert "show 2 done tasks" in create

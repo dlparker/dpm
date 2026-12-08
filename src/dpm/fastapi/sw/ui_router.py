@@ -422,12 +422,12 @@ class SWUIRouter:
                 return options
             return None
 
-        def _blocker_options(sw: SWModelDB, record) -> list[dict]:
-            """Every other task in the domain, as choices for 'Blocked by'."""
+        def _blocker_options(sw: SWModelDB, exclude_task_id: int | None = None) -> list[dict]:
+            """Every task in the domain (but the one being edited), as choices for 'Blocked by'."""
             story_names = {s.phase_id: s.name for s in sw.get_stories()}
             options = []
             for t in sw.model_db.get_tasks():
-                if t.task_id == record.task_id:
+                if t.task_id == exclude_task_id:
                     continue
                 options.append({"task_id": t.task_id, "name": t.name, "status": t.status,
                                 "where": story_names.get(t.phase_id, "")})
@@ -464,7 +464,7 @@ class SWUIRouter:
                 context["status"] = record.status
                 context["criteria_owner_id"] = record.task_id if sw_type == "task" else record.phase_id
             if sw_type == "task":
-                context["blocker_options"] = _blocker_options(sw, record)
+                context["blocker_options"] = _blocker_options(sw, record.task_id)
                 context["blocker_ids"] = blocker_ids if blocker_ids is not None else [
                     b.task_id for b in record.get_blockers(only_not_done=False)]
             parent_options = _build_parent_options(sw, sw_type, record)
@@ -749,6 +749,9 @@ class SWUIRouter:
                 "parent_type": parent_type,
                 "parent_id": parent_id,
             }
+            if sw_type == "task":
+                context["blocker_options"] = _blocker_options(self._get_sw_db(domain))
+                context["blocker_ids"] = []
             return self.templates.TemplateResponse("sw_create_form.html", context)
 
         @router.post("/{domain}/create", response_class=HTMLResponse, name="sw:create-submit")
@@ -821,6 +824,12 @@ class SWUIRouter:
                 elif sw_type == "task":
                     item = sw.add_task(pmdb_domain, name, description=desc,
                                        epic=parent_epic, story=parent_story, guardrail_type=gt)
+                    # a new task can't be part of a loop: nothing waits on it yet
+                    form = await request.form()
+                    for bid in form.getlist("blocker_ids"):
+                        blocker = sw.model_db.get_task_by_id(int(bid)) if isinstance(bid, str) and bid else None
+                        if blocker is not None:
+                            item.add_blocker(blocker)
                     redirect_url = request.url_for("sw:task", domain=domain, swtask_id=item.swtask_id)
             except Exception as e:
                 context = {

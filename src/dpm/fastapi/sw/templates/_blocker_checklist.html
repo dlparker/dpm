@@ -1,0 +1,46 @@
+{# "Blocked by" checklist for the SW task create and edit forms.
+   Expects blocker_options (list of dicts) and blocker_ids; renders nothing otherwise.
+   Done tasks are hidden unless already chosen (a hidden, unchosen box submits
+   nothing, so hiding never drops an existing blocker); the toggle shows them,
+   e.g. to record a dependency that matters again if that task reopens. #}
+{% if blocker_options is defined %}
+{% set hidden_done = blocker_options|selectattr('status', 'equalto', 'Done')|rejectattr('task_id', 'in', blocker_ids)|list|length %}
+<!-- Blocked by (tasks only) -->
+<input type="hidden" name="blockers_present" value="1" />
+<div class="form-control w-full">
+    <div class="flex items-center justify-between">
+        <label class="label">
+            <span class="label-text font-medium">Blocked by</span>
+        </label>
+        {% if hidden_done %}
+        <label class="label cursor-pointer gap-2" title="Done tasks don't block; one would again if it reopens">
+            <span class="label-text text-xs text-base-content/60">show {{ hidden_done }} done task{{ 's' if hidden_done != 1 }}</span>
+            {# no name: the toggle is not submitted #}
+            <input type="checkbox" class="toggle toggle-xs blocker-done-toggle"
+                   onchange="this.closest('.form-control').querySelectorAll('.blocker-done').forEach(e => e.classList.toggle('hidden', !this.checked))" />
+        </label>
+        {% endif %}
+    </div>
+    <p class="text-xs text-base-content/60 mb-2">Tasks that must be finished before this one can be.</p>
+    {% if blocker_options %}
+    <div class="max-h-48 overflow-y-auto border border-base-300 rounded-lg p-1 space-y-0.5">
+        {% for t in blocker_options %}
+        {% set chosen = t.task_id in blocker_ids %}
+        <label class="flex items-center gap-2 px-2 py-1 rounded hover:bg-base-200 cursor-pointer{% if t.status == 'Done' and not chosen %} blocker-done hidden{% endif %}">
+            <input type="checkbox" name="blocker_ids" value="{{ t.task_id }}"
+                   class="checkbox checkbox-sm"
+                   {% if chosen %}checked{% endif %} />
+            <span class="text-xs text-base-content/40 font-mono">T{{ t.task_id }}</span>
+            <span class="flex-1 text-sm">{{ t.name }}{% if t.where %} <span class="text-base-content/50">· {{ t.where }}</span>{% endif %}</span>
+            <span class="badge badge-sm {{ {'Done': 'badge-success', 'Doing': 'badge-warning'}.get(t.status, 'badge-ghost') }}">{{ t.status }}</span>
+        </label>
+        {% endfor %}
+        {% if hidden_done == blocker_options|length %}
+        <p class="text-sm italic text-base-content/50 px-2 py-1 blocker-done-note">All other tasks are done.</p>
+        {% endif %}
+    </div>
+    {% else %}
+    <p class="text-sm italic text-base-content/50">No other tasks yet.</p>
+    {% endif %}
+</div>
+{% endif %}
