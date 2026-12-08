@@ -97,3 +97,14 @@ def test_edit_modal_stays_open_with_edits_on_error(full_app_create):  # noqa: F8
     res = client.post(url, data={**form, "status": "Blocked"})
     assert "Edit Task" in res.text and "Nothing was saved" in res.text
     assert db.get_task_by_id(a.task_id).name == "Map"
+
+
+def test_edit_page_error_wording_matches_modal(full_app_create):  # noqa: F811
+    client, db, d, project, phase, a, b, done = setup(full_app_create)
+    form = {"name": "Ships", "status": "ToDo", "project_id": str(project.project_id),
+            "phase_id": str(phase.phase_id)}
+    page = client.post(f"/{d}/task/{a.task_id}/edit", data=form).text
+    modal = client.post(f"/{d}/task/{a.task_id}/edit-modal", data=form).text
+    msg = "Already have a task named Ships. Nothing was saved."
+    assert msg in page and msg in modal
+    assert db.get_task_by_id(a.task_id).name == "Map"

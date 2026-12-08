@@ -795,7 +795,7 @@ class PMDBCrudRouter:
                 context = {
                     "request": request,
                     "success": False,
-                    "message": f"Failed to update task: {str(e)}"
+                    "message": f"{e}. Nothing was saved."
                 }
 
             return self.templates.TemplateResponse("pm_form_result.html", context)
