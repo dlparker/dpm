@@ -4,7 +4,24 @@
             {% if note.title %}
             <p class="font-medium text-sm mb-1">{{ note.title }}</p>
             {% endif %}
+            {% set f = note.file %}
+            {% if f %}
+            {% set file_url = url_for('pm:note-file', domain=domain, file_id=f.file_id) %}
+            {% if f.is_image %}
+            <a href="{{ file_url }}" target="_blank" rel="noopener" title="Open full size in a new tab">
+                <img src="{{ file_url }}" alt="{{ f.filename }}"
+                     class="max-h-64 max-w-full rounded border border-base-300 bg-base-100 mb-1" loading="lazy" />
+            </a>
+            {% endif %}
+            <p class="text-xs mb-1">
+                <a href="{{ file_url }}" {% if f.is_image %}target="_blank" rel="noopener"{% else %}download{% endif %}
+                   class="link link-hover">{{ f.filename }}</a>
+                <span class="text-base-content/50">&middot; {{ f.size|filesizeformat }}</span>
+            </p>
+            {% endif %}
+            {% if note.body %}
             <p class="text-sm whitespace-pre-wrap">{{ note.body }}</p>
+            {% endif %}
             <p class="text-xs text-base-content/40 mt-1">
                 {{ note.updated_time.strftime('%Y-%m-%d %H:%M') if note.updated_time else '' }}
             </p>

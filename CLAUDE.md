@@ -81,6 +81,10 @@ Three tiers in `src/dpm/store/`:
 
 Project, phase and task descriptions are stored as GitHub-flavored markdown. They're usually written in org mode and converted with pandoc (`dpm describe`); the org source is not stored. Templates use `|markdown` for full rendering (headings shifted so the shallowest is `<h3>`, raw HTML escaped, unsafe links refused) and `|md_summary` for one-line previews in lists. Every DPM router installs these filters on the host's template environment (`fastapi/filters.py`), so embedding apps need no setup. Styles for rendered descriptions live in `dpm/templates/_markdown_styles.html`, included by `pm_sb_base.html`. Markdown exports (work packages, criteria `prompt.md`) shift description headings below their own section headings with `shift_headings()`.
 
+### Note files
+
+A note can carry one attached file (`NoteFile`, bytes stored in the domain's SQLite database, 25 MB cap, `NoteFileRejected` is user-reportable); its body is then an optional caption. Uploads go through the notes modal (`ui_notes_router.py`, served at `pm:note-file`). Only files whose bytes are PNG/JPEG/GIF/WebP (`sniff_image_type`) get an image content type and render inline; everything else, SVG included, is served as a download, so uploads can't run as pages. Work package exports ignore attachments.
+
 ### LLM work packages (`store/work_package.py`, `store/work_report.py`)
 
 LLM workers get read-only, scoped context as a markdown file rather than access to DPM.

@@ -7,6 +7,7 @@ import json
 import logging
 from enum import StrEnum, auto
 
+from sqlalchemy import LargeBinary
 from sqlmodel import SQLModel, Field, Relationship
 from dpm.store.sw_models import Vision, Subsystem, Deliverable, Epic, Story, SWTask
 
@@ -91,4 +92,17 @@ class Note(SQLModel, table=True):
     project: Optional[Project] = Relationship(back_populates="notes")
     phase: Optional[Phase] = Relationship(back_populates="notes")
     task: Optional[Task] = Relationship(back_populates="notes")
+
+
+class NoteFile(SQLModel, table=True):
+    """A file attached to a note (at most one per note), stored in the database
+    so a domain stays a single SQLite file."""
+    __table_args__ = {'sqlite_autoincrement': True}
+    id: Optional[int] = Field(default=None, primary_key=True)
+    note_id: int = Field(foreign_key="note.id", unique=True, index=True)
+    filename: str
+    content_type: str
+    size: int
+    data: bytes = Field(sa_type=LargeBinary)
+    created_time: Optional[NaiveDatetime] = Field(default_factory=datetime.now)
     

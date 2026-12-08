@@ -14,6 +14,7 @@
             <form hx-post="{{ url_for('pm:note-create', domain=domain, note_type=note_type, entity_id=entity_id) }}"
                   hx-target="#notes-list"
                   hx-swap="innerHTML"
+                  hx-encoding="multipart/form-data"
                   hx-on::after-request="this.reset()"
                   class="space-y-2">
                 <div class="form-control w-full">
@@ -24,9 +25,13 @@
                 </div>
                 <div class="form-control w-full">
                     <textarea name="body"
-                              placeholder="Note body (required)"
-                              class="textarea textarea-bordered w-full h-20"
-                              required></textarea>
+                              placeholder="Note text (optional if you attach a file)"
+                              class="textarea textarea-bordered w-full h-20"></textarea>
+                </div>
+                <div class="form-control w-full">
+                    <input type="file" name="file"
+                           class="file-input file-input-bordered file-input-sm w-full"
+                           title="Attach a file (images are shown in the note); 25 MB max" />
                 </div>
                 <button type="submit" class="btn btn-primary btn-sm">Add Note</button>
             </form>

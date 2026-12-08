@@ -15,7 +15,7 @@
         <div class="form-control w-full">
             <textarea name="body"
                       class="textarea textarea-bordered w-full h-20"
-                      required>{{ note.body }}</textarea>
+                      {% if note.file %}placeholder="Caption (optional)"{% else %}required{% endif %}>{{ note.body }}</textarea>
         </div>
         <div class="flex gap-2">
             <button type="submit" class="btn btn-primary btn-xs">Save</button>

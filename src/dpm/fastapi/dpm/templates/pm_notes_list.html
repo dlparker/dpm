@@ -1,3 +1,6 @@
+{% if error %}
+<div class="alert alert-error py-2 mb-2 text-sm"><span>{{ error }}</span></div>
+{% endif %}
 {% if notes %}
 <ul class="space-y-2">
     {% for note in notes %}

@@ -7,8 +7,10 @@ import logging
 from enum import StrEnum, auto
 
 from sqlalchemy import event
+from sqlalchemy.orm import defer
 from sqlmodel import SQLModel, Field, Session, col, create_engine, select, Relationship
-from dpm.store.models import Blocker, Note, Project, Phase, Task
+from dpm.store.models import Blocker, Note, NoteFile, Project, Phase, Task
+import mimetypes
 
 log = logging.getLogger(__name__)
 
@@ -407,6 +409,58 @@ class TaskRecord:
         self.save()
 
 
+MAX_NOTE_FILE_BYTES = 25 * 1024 * 1024
+
+# Formats safe to show inline in a page, recognized by their leading bytes
+# rather than by filename or the uploader's claimed type.
+_IMAGE_SIGNATURES = [
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+]
+
+
+INLINE_IMAGE_TYPES = frozenset({c for _, c in _IMAGE_SIGNATURES} | {"image/webp"})
+
+
+def sniff_image_type(data: bytes) -> Optional[str]:
+    for magic, ctype in _IMAGE_SIGNATURES:
+        if data.startswith(magic):
+            return ctype
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+class NoteFileRejected(Exception):
+    """User-reportable: an attached file can't be stored (empty, too large, no name)."""
+
+
+@dataclass
+class NoteFileInfo:
+    """A note's attached file, without its bytes."""
+    file_id: int
+    note_id: int
+    filename: str
+    content_type: str
+    size: int
+
+    @property
+    def is_image(self) -> bool:
+        """Only formats recognized from the bytes get these types, so only they render inline."""
+        return self.content_type in INLINE_IMAGE_TYPES
+
+
+def _delete_notes(session: Session, notes):
+    """Delete notes and their attached files (not committed)."""
+    for note in notes:
+        for f in session.exec(select(NoteFile).where(NoteFile.note_id == note.id)).all():
+            session.delete(f)
+        session.flush()
+        session.delete(note)
+
+
 class NoteRecord:
     """Wrapper around Note model providing business logic and DB operations."""
 
@@ -453,6 +507,10 @@ class NoteRecord:
     @property
     def task_id(self):
         return self._note.task_id
+
+    @property
+    def file(self) -> Optional[NoteFileInfo]:
+        return self.model_db.get_note_file_info(self.note_id)
 
     def __repr__(self):
         preview = (self.title or self.body)[:20]
@@ -1047,7 +1105,19 @@ class ModelDB:
     def add_note(self, body: str, title: Optional[str] = None,
                  project_id: Optional[int] = None,
                  phase_id: Optional[int] = None,
-                 task_id: Optional[int] = None) -> "NoteRecord":
+                 task_id: Optional[int] = None,
+                 file_name: Optional[str] = None,
+                 file_data: Optional[bytes] = None) -> "NoteRecord":
+        """Add a note, optionally with an attached file (the body is then usually a
+        caption, and may be empty). Raises NoteFileRejected for an unusable file."""
+        if file_data is not None:
+            if not file_name or not file_name.strip():
+                raise NoteFileRejected("the attached file has no name")
+            if not file_data:
+                raise NoteFileRejected(f"{file_name} is empty")
+            if len(file_data) > MAX_NOTE_FILE_BYTES:
+                raise NoteFileRejected(f"{file_name} is {len(file_data) / 2**20:.1f} MB; "
+                                       f"the limit is {MAX_NOTE_FILE_BYTES // 2**20} MB")
         with Session(self.engine) as session:
             if project_id is not None:
                 proj = session.exec(select(Project).where(Project.id == project_id)).first()
@@ -1069,9 +1139,41 @@ class ModelDB:
                 task_id=task_id,
             )
             session.add(note)
+            if file_data is not None:
+                assert file_name is not None
+                session.flush()
+                assert note.id is not None
+                name = Path(file_name.replace("\\", "/")).name.strip()
+                ctype = sniff_image_type(file_data)
+                if ctype is None:
+                    # the name says nothing trustworthy about an inline-safe image
+                    guessed = mimetypes.guess_type(name)[0]
+                    ctype = ("application/octet-stream"
+                             if guessed is None or guessed in INLINE_IMAGE_TYPES else guessed)
+                session.add(NoteFile(note_id=note.id, filename=name, content_type=ctype,
+                                     size=len(file_data), data=file_data))
             session.commit()
             session.refresh(note)
             return NoteRecord(self, note)
+
+    def get_note_file_info(self, note_id: Optional[int]) -> Optional[NoteFileInfo]:
+        with Session(self.engine) as session:
+            f = session.exec(
+                select(NoteFile).where(NoteFile.note_id == note_id)
+                .options(defer(NoteFile.data))  # type: ignore[arg-type]
+            ).first()
+            if f is None:
+                return None
+            assert f.id is not None
+            return NoteFileInfo(f.id, f.note_id, f.filename, f.content_type, f.size)
+
+    def get_note_file_data(self, file_id: int) -> Optional[tuple[NoteFileInfo, bytes]]:
+        with Session(self.engine) as session:
+            f = session.exec(select(NoteFile).where(NoteFile.id == file_id)).first()
+            if f is None:
+                return None
+            assert f.id is not None
+            return NoteFileInfo(f.id, f.note_id, f.filename, f.content_type, f.size), f.data
 
     def get_note_by_id(self, note_id: int) -> Optional["NoteRecord"]:
         with Session(self.engine) as session:
@@ -1132,28 +1234,22 @@ class ModelDB:
         with Session(self.engine) as session:
             note = session.exec(select(Note).where(Note.id == record.note_id)).first()
             if note:
-                session.delete(note)
+                _delete_notes(session, [note])
                 session.commit()
 
     def _delete_notes_for_project(self, project_id: int):
         with Session(self.engine) as session:
-            notes = session.exec(select(Note).where(Note.project_id == project_id)).all()
-            for note in notes:
-                session.delete(note)
+            _delete_notes(session, session.exec(select(Note).where(Note.project_id == project_id)).all())
             session.commit()
 
     def _delete_notes_for_phase(self, phase_id: int):
         with Session(self.engine) as session:
-            notes = session.exec(select(Note).where(Note.phase_id == phase_id)).all()
-            for note in notes:
-                session.delete(note)
+            _delete_notes(session, session.exec(select(Note).where(Note.phase_id == phase_id)).all())
             session.commit()
 
     def _delete_notes_for_task(self, task_id: int):
         with Session(self.engine) as session:
-            notes = session.exec(select(Note).where(Note.task_id == task_id)).all()
-            for note in notes:
-                session.delete(note)
+            _delete_notes(session, session.exec(select(Note).where(Note.task_id == task_id)).all())
             session.commit()
 
     def make_backup(self, store_dir, filename):
