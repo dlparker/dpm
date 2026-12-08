@@ -1150,3 +1150,50 @@ def test_sw_story_create_submit_task_guardrail(sw_app):
     tasks = sw.get_swtasks(story=sw_app["story"])
     research_task = [t for t in tasks if t.name == "ResearchTask"][0]
     assert research_task.guardrail_type.value == "research"
+
+
+def _blocker_ids(db, task_id):
+    return sorted(b.task_id for b in db.get_task_by_id(task_id).get_blockers(only_not_done=False))
+
+
+def test_sw_edit_task_blockers(sw_app):
+    """The SW task edit modal sets, keeps and clears 'Blocked by', and refuses loops."""
+    client = TestClient(sw_app["app"])
+    d, sw, db = sw_app["domain_name"], sw_app["sw"], sw_app["db"]
+    domain = sw_app["server"].dpm_manager.domain_catalog.pmdb_domains[d]
+    task = sw_app["task"]
+    t2 = sw.add_task(domain, "Second", story=sw_app["story"])
+    t3 = sw.add_task(domain, "Third", story=sw_app["story"])
+    url = f"/sw/{d}/edit/task/{task.swtask_id}"
+
+    modal = client.get(url).text
+    assert 'name="blocker_ids"' in modal and f'value="{t2.task_id}"' in modal
+    assert f'name="blocker_ids" value="{task.task_id}"' not in modal     # not itself
+
+    form = {"name": task.name, "status": "ToDo", "blockers_present": "1"}
+    res = client.post(url, data={**form, "blocker_ids": [str(t2.task_id), str(t3.task_id)]})
+    assert "close-modal" in res.headers.get("hx-trigger", "")
+    assert _blocker_ids(db, task.task_id) == sorted([t2.task_id, t3.task_id])
+    assert "checked" in client.get(url).text
+
+    # an edit form without the checklist (other callers) leaves blockers alone
+    client.post(url, data={"name": task.name, "status": "ToDo"})
+    assert len(_blocker_ids(db, task.task_id)) == 2
+
+    client.post(url, data={**form, "blocker_ids": [str(t3.task_id)]})
+    assert _blocker_ids(db, task.task_id) == [t3.task_id]
+
+    # t3 waits on task already, so task can't wait on t3 (direct or via t2)
+    client.post(url, data=form)                               # clear all
+    assert _blocker_ids(db, task.task_id) == []
+    t2_url = f"/sw/{d}/edit/task/{t2.swtask_id}"
+    client.post(t2_url, data={"name": "Second", "status": "ToDo", "blockers_present": "1",
+                              "blocker_ids": [str(task.task_id)]})          # t2 waits on task
+    t3_url = f"/sw/{d}/edit/task/{t3.swtask_id}"
+    client.post(t3_url, data={"name": "Third", "status": "ToDo", "blockers_present": "1",
+                              "blocker_ids": [str(t2.task_id)]})            # t3 waits on t2
+    res = client.post(url, data={**form, "name": "Renamed", "blocker_ids": [str(t3.task_id)]})
+    assert "would make a loop" in res.text and "'Third'" in res.text
+    assert "close-modal" not in res.headers.get("hx-trigger", "")
+    assert _blocker_ids(db, task.task_id) == []
+    assert db.get_task_by_id(task.task_id).name != "Renamed"                # nothing saved

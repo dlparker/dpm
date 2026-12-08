@@ -2,6 +2,9 @@
     <div class="modal-box max-w-2xl">
         <h3 class="font-bold text-lg mb-4">Edit {{ sw_type | capitalize }}</h3>
 
+        {% if form_error is defined and form_error %}
+        <div class="alert alert-error mb-4"><span>{{ form_error }}</span></div>
+        {% endif %}
         {% if error %}
         <div class="alert alert-error mb-4">
             <span>{{ error[:1]|upper }}{{ error[1:] }}. Nothing was saved. Review the
@@ -84,6 +87,33 @@
                     <option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }}</option>
                     {% endfor %}
                 </select>
+            </div>
+            {% endif %}
+
+            {% if blocker_options is defined %}
+            <!-- Blocked by (tasks only) -->
+            <input type="hidden" name="blockers_present" value="1" />
+            <div class="form-control w-full">
+                <label class="label">
+                    <span class="label-text font-medium">Blocked by</span>
+                </label>
+                <p class="text-xs text-base-content/60 mb-2">Tasks that must be finished before this one can be.</p>
+                {% if blocker_options %}
+                <div class="max-h-48 overflow-y-auto border border-base-300 rounded-lg p-1 space-y-0.5">
+                    {% for t in blocker_options %}
+                    <label class="flex items-center gap-2 px-2 py-1 rounded hover:bg-base-200 cursor-pointer">
+                        <input type="checkbox" name="blocker_ids" value="{{ t.task_id }}"
+                               class="checkbox checkbox-sm"
+                               {% if t.task_id in blocker_ids %}checked{% endif %} />
+                        <span class="text-xs text-base-content/40 font-mono">T{{ t.task_id }}</span>
+                        <span class="flex-1 text-sm">{{ t.name }}{% if t.where %} <span class="text-base-content/50">· {{ t.where }}</span>{% endif %}</span>
+                        <span class="badge badge-sm {{ {'Done': 'badge-success', 'Doing': 'badge-warning'}.get(t.status, 'badge-ghost') }}">{{ t.status }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-sm italic text-base-content/50">No other tasks.</p>
+                {% endif %}
             </div>
             {% endif %}
 

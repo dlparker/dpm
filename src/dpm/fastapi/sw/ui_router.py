@@ -422,8 +422,32 @@ class SWUIRouter:
                 return options
             return None
 
+        def _blocker_options(sw: SWModelDB, record) -> list[dict]:
+            """Every other task in the domain, as choices for 'Blocked by'."""
+            story_names = {s.phase_id: s.name for s in sw.get_stories()}
+            options = []
+            for t in sw.model_db.get_tasks():
+                if t.task_id == record.task_id:
+                    continue
+                options.append({"task_id": t.task_id, "name": t.name, "status": t.status,
+                                "where": story_names.get(t.phase_id, "")})
+            return options
+
+        def _blocker_loops(sw: SWModelDB, record, blocker_ids: list[int]) -> list[str]:
+            """Names of chosen blockers that already (directly or indirectly) wait on this task."""
+            loops = []
+            for bid in blocker_ids:
+                other = sw.model_db.get_task_by_id(bid)
+                if other is None:
+                    continue
+                upstream = {b.task_id for b in other.get_blockers(descend=True, only_not_done=False)}
+                if record.task_id in upstream:
+                    loops.append(other.name)
+            return loops
+
         def _edit_context(request: Request, domain: str, sw: SWModelDB, sw_type: str,
-                          item_id: int, record, error: str | None = None) -> dict:
+                          item_id: int, record, error: str | None = None,
+                          blocker_ids: list[int] | None = None) -> dict:
             context = {
                 "request": request,
                 "domain": domain,
@@ -439,6 +463,10 @@ class SWUIRouter:
                 context["statuses"] = ["ToDo", "Doing", "Done"]
                 context["status"] = record.status
                 context["criteria_owner_id"] = record.task_id if sw_type == "task" else record.phase_id
+            if sw_type == "task":
+                context["blocker_options"] = _blocker_options(sw, record)
+                context["blocker_ids"] = blocker_ids if blocker_ids is not None else [
+                    b.task_id for b in record.get_blockers(only_not_done=False)]
             parent_options = _build_parent_options(sw, sw_type, record)
             if parent_options is not None:
                 context["parent_options"] = parent_options
@@ -466,6 +494,21 @@ class SWUIRouter:
         ) -> Response:
             sw = self._get_sw_db(domain)
             record = _resolve_sw_record(sw, sw_type, item_id)
+
+            # 'Blocked by' (tasks only; the hidden marker means the checklist was on the form)
+            form = await request.form()
+            blocker_ids: list[int] | None = None
+            if sw_type == "task" and form.get("blockers_present"):
+                blocker_ids = [int(b) for b in form.getlist("blocker_ids") if isinstance(b, str) and b]
+                loops = _blocker_loops(sw, record, blocker_ids)
+                if loops:
+                    context = _edit_context(request, domain, sw, sw_type, item_id, record,
+                                            blocker_ids=blocker_ids)
+                    context["form_error"] = ("That would make a loop: "
+                                             + ", ".join(f"'{n}'" for n in loops)
+                                             + " already waits on this task. Nothing was saved.")
+                    return self.templates.TemplateResponse("sw_edit_modal.html", context)
+
             record.name = name
             record.description = description if description else None
             if guardrail_type and sw_type in ("epic", "story", "task"):
@@ -498,8 +541,20 @@ class SWUIRouter:
                 record.save()
             except CriteriaUnmet as e:
                 # keep the modal open, showing the user's edits and why Done was refused
-                context = _edit_context(request, domain, sw, sw_type, item_id, record, error=str(e))
+                context = _edit_context(request, domain, sw, sw_type, item_id, record, error=str(e),
+                                        blocker_ids=blocker_ids)
                 return self.templates.TemplateResponse("sw_edit_modal.html", context)
+            if blocker_ids is not None:
+                current = {b.task_id: b for b in record.get_blockers(only_not_done=False)}
+                for bid, blocker in current.items():
+                    if bid not in blocker_ids:
+                        record.delete_blocker(blocker)
+                for bid in blocker_ids:
+                    if bid not in current:
+                        blocker = sw.model_db.get_task_by_id(bid)
+                        if blocker is not None:
+                            record.add_blocker(blocker)
+
             return HTMLResponse("", headers={"HX-Trigger": '{"close-modal": true, "refresh-board": true}'})
 
         @router.get("/{domain}/delete/{sw_type}/{item_id}", response_class=HTMLResponse, name="sw:delete-modal")
