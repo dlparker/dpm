@@ -30,6 +30,8 @@ def criteria_markdown_lines(criteria: list[CriterionRecord]) -> list[str]:
             details = [d for d in (c.method, c.evidence, c.verified_by) if d]
             if details:
                 line += f"  \n  _{' / '.join(str(d) for d in details)}_"
+        if c.is_deferred:
+            line += f"  \n  _deferred, not testable yet ({c.deferrals[-1].reason}); do not attempt it_"
         lines.append(line)
     return lines
 

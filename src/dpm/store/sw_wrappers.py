@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional
 from sqlmodel import Session, col, select, func
 from dpm.store.sw_models import GuardrailType, Vision, Subsystem, Deliverable, Epic, Story, SWTask
-from dpm.store.sw_models import (Criterion, CriterionStatus, VerifyMethod,
+from dpm.store.sw_models import (Criterion, CriterionDeferral, CriterionStatus, VerifyMethod,
                                  CRITERIA_REQUIRED_GUARDRAILS)
 from dpm.store.models import Project, Phase, Task
 from dpm.store.domains import PMDBDomain
@@ -17,6 +17,15 @@ class CriteriaUnmet(Exception):
     def __init__(self, message: str, open_criteria: list["CriterionRecord"]):
         super().__init__(message)
         self.open_criteria = open_criteria
+
+
+class DeferralRefused(Exception):
+    """Raised when a criterion can't be deferred or moved (it is already satisfied,
+    there is no parent to defer to, the target is not a story, no reason given).
+    User-reportable: callers should show the message."""
+
+
+DEFERRABLE_STATUSES = (CriterionStatus.PENDING, CriterionStatus.FAIL)
 
 
 class CriterionRecord:
@@ -91,6 +100,48 @@ class CriterionRecord:
     def is_satisfied(self) -> bool:
         return self.status in (CriterionStatus.PASS, CriterionStatus.WAIVED)
 
+    @property
+    def owner_kind(self) -> str:
+        """'task', 'phase' or 'project'."""
+        if self.task_id is not None:
+            return "task"
+        if self.phase_id is not None:
+            return "phase"
+        return "project"
+
+    @property
+    def owner_id(self) -> int:
+        owner_id = self.task_id if self.task_id is not None else (
+            self.phase_id if self.phase_id is not None else self.project_id)
+        assert owner_id is not None
+        return owner_id
+
+    @property
+    def deferrals(self) -> list[CriterionDeferral]:
+        """Every hop this criterion has made, oldest first."""
+        return self.model_db.sw_model_db.get_deferrals(self.criterion_id)
+
+    @property
+    def is_deferred(self) -> bool:
+        """Moved here from elsewhere because it couldn't be checked yet, and still open."""
+        return not self.is_satisfied and bool(self.deferrals)
+
+    def defer(self, reason: str, deferred_by: Optional[str] = None) -> "CriterionRecord":
+        """Move this open criterion up to its owner's parent. See SWModelDB.defer_criterion."""
+        assert self.criterion_id is not None
+        moved = self.model_db.sw_model_db.defer_criterion(self.criterion_id, reason, deferred_by)
+        self._criterion = moved._criterion
+        return self
+
+    def move_to_story(self, phase_id: int, reason: str,
+                      deferred_by: Optional[str] = None) -> "CriterionRecord":
+        """Move this open story-level criterion to another story."""
+        assert self.criterion_id is not None
+        moved = self.model_db.sw_model_db.move_criterion_to_story(
+            self.criterion_id, phase_id, reason, deferred_by)
+        self._criterion = moved._criterion
+        return self
+
     def verify(self, status: CriterionStatus,
                method: Optional[VerifyMethod] = None,
                evidence: Optional[str] = None,
@@ -127,6 +178,15 @@ class CriterionRecord:
         if self.criterion_id is not None:
             self.model_db.sw_model_db.delete_criterion_record(self)
             self._criterion.id = None
+
+
+def _delete_criteria(session: Session, where):
+    """Delete the matching criteria and their deferral history (not committed)."""
+    for c in session.exec(select(Criterion).where(where)).all():
+        for d in session.exec(select(CriterionDeferral).where(CriterionDeferral.criterion_id == c.id)).all():
+            session.delete(d)
+        session.flush()
+        session.delete(c)
 
 
 def _clear_verification(criterion: Criterion):
@@ -392,8 +452,7 @@ class SWModelDB:
                 row = session.exec(select(model_cls).where(model_cls.project_id == project_id)).first()
                 if row:
                     session.delete(row)
-            for c in session.exec(select(Criterion).where(Criterion.project_id == project_id)).all():
-                session.delete(c)
+            _delete_criteria(session, Criterion.project_id == project_id)
             session.commit()
 
     def delete_sw_overlay_for_phase(self, phase_id: int):
@@ -401,8 +460,7 @@ class SWModelDB:
             row = session.exec(select(Story).where(Story.phase_id == phase_id)).first()
             if row:
                 session.delete(row)
-            for c in session.exec(select(Criterion).where(Criterion.phase_id == phase_id)).all():
-                session.delete(c)
+            _delete_criteria(session, Criterion.phase_id == phase_id)
             session.commit()
 
     def delete_sw_overlay_for_task(self, task_id: int):
@@ -410,8 +468,7 @@ class SWModelDB:
             row = session.exec(select(SWTask).where(SWTask.task_id == task_id)).first()
             if row:
                 session.delete(row)
-            for c in session.exec(select(Criterion).where(Criterion.task_id == task_id)).all():
-                session.delete(c)
+            _delete_criteria(session, Criterion.task_id == task_id)
             session.commit()
 
     # --- Acceptance criteria ---
@@ -505,12 +562,119 @@ class SWModelDB:
 
     def delete_criterion_record(self, record: CriterionRecord):
         with Session(self.model_db.engine) as session:
-            c = session.exec(select(Criterion).where(Criterion.id == record.criterion_id)).first()
-            if c:
-                session.delete(c)
-                session.commit()
+            _delete_criteria(session, Criterion.id == record.criterion_id)
+            session.commit()
         # deleting the last criterion can violate the guardrail rule
         self._recheck_owner(record.task_id, record.phase_id)
+
+    # --- Deferral ---
+
+    def get_deferrals(self, criterion_id: Optional[int]) -> list[CriterionDeferral]:
+        with Session(self.model_db.engine) as session:
+            return list(session.exec(
+                select(CriterionDeferral)
+                .where(CriterionDeferral.criterion_id == criterion_id)
+                .order_by(CriterionDeferral.id)  # type: ignore
+            ).all())
+
+    def owner_label(self, kind: str, owner_id: int) -> str:
+        """How the CLI and exports name an owner: T12 task, S3 story/phase, E5 epic, P2 other project."""
+        if kind == "task":
+            task = self.model_db.get_task_by_id(owner_id)
+            return f"T{owner_id} {task.name if task else '(deleted)'}"
+        if kind == "phase":
+            phase = self.model_db.get_phase_by_id(owner_id)
+            return f"S{owner_id} {phase.name if phase else '(deleted)'}"
+        project = self.model_db.get_project_by_id(owner_id)
+        prefix = "E" if self.get_epic_for_project(owner_id) else "P"
+        return f"{prefix}{owner_id} {project.name if project else '(deleted)'}"
+
+    def deferral_target(self, criterion: CriterionRecord) -> Optional[tuple[str, int]]:
+        """The owner a criterion moves to when deferred: a task's story (or its project,
+        if it has no story), a story's project, a project's parent project."""
+        if criterion.task_id is not None:
+            task = self.model_db.get_task_by_id(criterion.task_id)
+            assert task is not None
+            if task.phase_id is not None:
+                return "phase", task.phase_id
+            assert task.project_id is not None
+            return "project", task.project_id
+        if criterion.phase_id is not None:
+            phase = self.model_db.get_phase_by_id(criterion.phase_id)
+            assert phase is not None
+            return "project", phase.project_id
+        assert criterion.project_id is not None
+        project = self.model_db.get_project_by_id(criterion.project_id)
+        assert project is not None
+        if project.parent_id is None:
+            return None
+        return "project", project.parent_id
+
+    def defer_criterion(self, criterion_id: int, reason: str,
+                        deferred_by: Optional[str] = None) -> CriterionRecord:
+        """The criterion must still hold but can't be checked yet: move it, still open,
+        to the parent of its owner. The parent can't be marked Done until it is
+        resolved there or deferred again. Raises DeferralRefused."""
+        criterion = self.get_criterion_by_id(criterion_id)
+        if criterion is None:
+            raise Exception(f"Criterion {criterion_id} not found")
+        target = self.deferral_target(criterion)
+        if target is None:
+            raise DeferralRefused(
+                f"C{criterion_id} is on a top-level project; there is nothing to defer it to")
+        return self._relocate(criterion, target, reason, deferred_by)
+
+    def move_criterion_to_story(self, criterion_id: int, phase_id: int, reason: str,
+                                deferred_by: Optional[str] = None) -> CriterionRecord:
+        """Move an open story-level criterion sideways to another story, typically the
+        future story whose work will make it testable. Raises DeferralRefused."""
+        criterion = self.get_criterion_by_id(criterion_id)
+        if criterion is None:
+            raise Exception(f"Criterion {criterion_id} not found")
+        if criterion.phase_id is None:
+            raise DeferralRefused(f"C{criterion_id} is not on a story; only story criteria can move to another story")
+        if phase_id == criterion.phase_id:
+            raise DeferralRefused(f"C{criterion_id} is already on that story")
+        if self.get_story_for_phase(phase_id) is None:
+            raise DeferralRefused(f"S{phase_id} is not a story")
+        return self._relocate(criterion, ("phase", phase_id), reason, deferred_by)
+
+    def _relocate(self, criterion: CriterionRecord, target: tuple[str, int], reason: str,
+                  deferred_by: Optional[str]) -> CriterionRecord:
+        if not reason or not reason.strip():
+            raise DeferralRefused("deferring a criterion requires a reason (what it is waiting for)")
+        if criterion.status not in DEFERRABLE_STATUSES:
+            raise DeferralRefused(
+                f"C{criterion.criterion_id} is {criterion.status.value}; only pending or failed criteria can be deferred")
+        from_kind, from_id = criterion.owner_kind, criterion.owner_id
+        to_kind, to_id = target
+        old_task, old_phase = criterion.task_id, criterion.phase_id
+        assert criterion.criterion_id is not None
+        hop = CriterionDeferral(criterion_id=criterion.criterion_id,
+                                from_kind=from_kind, from_id=from_id,
+                                from_name=self.owner_label(from_kind, from_id),
+                                to_kind=to_kind, to_id=to_id,
+                                to_name=self.owner_label(to_kind, to_id),
+                                reason=reason.strip(), deferred_by=deferred_by)
+        with Session(self.model_db.engine) as session:
+            c = session.exec(select(Criterion).where(Criterion.id == criterion.criterion_id)).one()
+            col = getattr(Criterion, f"{to_kind}_id")
+            max_pos = session.exec(select(func.max(Criterion.position)).where(col == to_id)).first()
+            c.task_id = to_id if to_kind == "task" else None
+            c.phase_id = to_id if to_kind == "phase" else None
+            c.project_id = to_id if to_kind == "project" else None
+            c.position = (max_pos or 0.0) + 1.0
+            c.updated_time = datetime.now()
+            session.add(c)
+            session.add(hop)
+            session.commit()
+            session.refresh(c)
+            moved = CriterionRecord(self.model_db, c)
+        # the old owner may now be the wrong side of the guardrail rule (no criteria
+        # left); the new owner has gained an open criterion, so a Done story reopens
+        self._recheck_owner(old_task, old_phase)
+        self._recheck_owner(moved.task_id, moved.phase_id)
+        return moved
 
     def _task_block_reason(self, task_id: int) -> tuple[Optional[str], list[CriterionRecord]]:
         criteria = self.get_criteria_for_task(task_id)

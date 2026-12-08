@@ -9,7 +9,7 @@ from dpm.fastapi.ops import ServerOps
 from dpm.fastapi.sw.criteria_markdown import task_criteria_markdown, phase_criteria_markdown
 from dpm.store.domains import DPMManager
 from dpm.store.sw_models import CriterionStatus, VerifyMethod
-from dpm.store.sw_wrappers import CriterionRecord, SWModelDB
+from dpm.store.sw_wrappers import CriterionRecord, DeferralRefused, DEFERRABLE_STATUSES, SWModelDB
 
 logger = logging.getLogger("SWCriteriaRouter")
 
@@ -60,6 +60,17 @@ class SWCriteriaRouter:
         sw = self._get_sw_db(domain)
         owner = self._get_owner(sw, owner_type, owner_id)
         criteria = owner.criteria
+        defer_targets = {}
+        for c in criteria:
+            target = sw.deferral_target(c) if c.status in DEFERRABLE_STATUSES else None
+            defer_targets[c.criterion_id] = sw.owner_label(*target) if target else None
+        other_stories = []
+        if owner_type == "story":
+            for story in sw.get_stories():
+                if story.phase_id != owner_id:
+                    epic = self.dpm_manager.get_db_for_domain(domain).get_project_by_id(story.project_id)
+                    where = f" ({epic.name})" if epic else ""
+                    other_stories.append((story.phase_id, f"S{story.phase_id} {story.name}{where}"))
         return {
             "request": request,
             "domain": domain,
@@ -70,6 +81,8 @@ class SWCriteriaRouter:
             "satisfied_count": sum(1 for c in criteria if c.is_satisfied),
             "block_reason": owner.completion_block_reason,
             "methods": list(VerifyMethod),
+            "defer_targets": defer_targets,
+            "other_stories": other_stories,
             "error": error,
         }
 
@@ -144,6 +157,45 @@ class SWCriteriaRouter:
                 c.verify(new_status, method=verify_method, evidence=evidence_text,
                          verified_by=UI_VERIFIER)
             return self._panel(request, domain, owner_type, owner_id)
+
+        @router.post("/{domain}/criterion/{criterion_id}/defer",
+                     response_class=HTMLResponse, name="sw:criterion-defer")
+        async def criterion_defer(request: Request, domain: str, criterion_id: int,
+                                  reason: str = Form("")) -> Response:
+            sw = self._get_sw_db(domain)
+            c = self._get_criterion(sw, criterion_id)
+            owner_type, owner_id = self._owner_of(c)
+            try:
+                c.defer(reason, deferred_by=UI_VERIFIER)
+            except DeferralRefused as e:
+                return self._panel(request, domain, owner_type, owner_id, error=str(e))
+            return self._panel(request, domain, owner_type, owner_id)
+
+        @router.post("/{domain}/criterion/{criterion_id}/move",
+                     response_class=HTMLResponse, name="sw:criterion-move")
+        async def criterion_move(request: Request, domain: str, criterion_id: int,
+                                 phase_id: int = Form(...),
+                                 reason: str = Form("")) -> Response:
+            sw = self._get_sw_db(domain)
+            c = self._get_criterion(sw, criterion_id)
+            owner_type, owner_id = self._owner_of(c)
+            try:
+                c.move_to_story(phase_id, reason, deferred_by=UI_VERIFIER)
+            except DeferralRefused as e:
+                return self._panel(request, domain, owner_type, owner_id, error=str(e))
+            return self._panel(request, domain, owner_type, owner_id)
+
+        @router.get("/{domain}/criteria/project/{project_id}/list",
+                    response_class=HTMLResponse, name="sw:project-criteria")
+        async def project_criteria(request: Request, domain: str, project_id: int) -> Response:
+            """Read-only list of criteria held by an epic or higher-level project,
+            typically ones deferred up from its stories."""
+            sw = self._get_sw_db(domain)
+            criteria = sw.get_criteria_for_project(project_id)
+            criteria.sort(key=lambda c: c.is_satisfied)
+            context = {"request": request, "domain": domain, "criteria": criteria,
+                       "open_count": sum(1 for c in criteria if not c.is_satisfied)}
+            return self.templates.TemplateResponse("sw_project_criteria.html", context)
 
         @router.get("/{domain}/criterion/{criterion_id}/edit",
                     response_class=HTMLResponse, name="sw:criterion-edit")

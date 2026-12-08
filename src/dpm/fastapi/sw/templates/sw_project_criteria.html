@@ -1,0 +1,23 @@
+{# Read-only: criteria held by an epic or higher-level project, usually deferred up from stories. #}
+{% if criteria %}
+<div class="mb-6">
+<div class="flex items-center gap-2 mb-2">
+    <h2 class="text-sm font-medium text-base-content/60">Acceptance Criteria</h2>
+    <span class="badge badge-sm {{ 'badge-warning' if open_count else 'badge-success' }}"
+          title="open / total">{{ open_count }} open / {{ criteria|length }}</span>
+</div>
+<ul class="space-y-2">
+    {% for c in criteria %}
+    {% set st = c.status.value %}
+    <li class="p-2 rounded-lg bg-base-200 flex items-start gap-2" id="criterion-{{ c.criterion_id }}">
+        <span class="badge badge-sm shrink-0 {{ {'pass': 'badge-success', 'fail': 'badge-error', 'waived': 'badge-info'}.get(st, 'badge-ghost') }}">{{ st|upper }}</span>
+        <div class="flex-1 min-w-0">
+            <p class="text-sm whitespace-pre-wrap">{{ c.text }}</p>
+            {% include "_criterion_origin.html" %}
+        </div>
+        <span class="text-xs text-base-content/40 font-mono shrink-0">C{{ c.criterion_id }}</span>
+    </li>
+    {% endfor %}
+</ul>
+</div>
+{% endif %}

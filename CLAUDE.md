@@ -74,6 +74,7 @@ Three tiers in `src/dpm/store/`:
 - Completion gate: moving a task or story to Done raises `CriteriaUnmet` (user-reportable; the UI and API turn it into a message or a 409) unless all its criteria pass or are waived. PRODUCTION and MVP guardrails (`CRITERIA_REQUIRED_GUARDRAILS`) also require at least one criterion. A story also needs all its tasks Done.
 - Reopen rules: changing a criterion of a Done item, or adding an unfinished task to a Done story, sets it back to `Doing`. Editing criterion text clears its verification.
 - `Story.status` is a real column, using the same values as `Task.status` (`ToDo`, `Doing`, `Done`).
+- Deferral: a pending or failed criterion that must hold but can't be checked yet can be deferred (reason required) up to its owner's parent (task → story, or its project if it has no story; story → epic; project → parent project), or moved from one story to another. It stays open there, so the new owner can't be Done until it is resolved. Each hop is a `CriterionDeferral` row (`criterion.deferrals`, `is_deferred`); a refusal raises user-reportable `DeferralRefused`. Exports mark deferred criteria "do not attempt", and report review flags results for them. Epic and higher pages show their criteria read-only (`sw_project_criteria.html`).
 - `verified_by` conventions: `human:ui`, and `llm:<model> (accepted by human:ui|human:cli)` for imported LLM results.
 
 ### Descriptions are markdown (`src/dpm/markdown_text.py`)

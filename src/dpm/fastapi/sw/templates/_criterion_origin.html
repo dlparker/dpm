@@ -1,0 +1,11 @@
+{# Where a deferred criterion came from, one line per hop. Expects `c`. #}
+{% set hops = c.deferrals %}
+{% if hops %}
+<ul class="text-xs mt-1 {{ 'text-warning' if not c.is_satisfied else 'text-base-content/50' }}">
+    {% for h in hops %}
+    <li title="{{ h.deferred_by or '' }} {{ h.deferred_time.strftime('%Y-%m-%d %H:%M') }}">
+        {{ 'Moved' if h.from_kind == h.to_kind == 'phase' else 'Deferred' }} from {{ h.from_name }}: {{ h.reason }}
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}

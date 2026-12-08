@@ -55,6 +55,11 @@
     </div>
     {% endif %}
 
+    <!-- Criteria held here (usually deferred up from stories); read-only -->
+    <div hx-get="{{ url_for('sw:project-criteria', domain=domain, project_id=epic.project_id) }}"
+         hx-trigger="load"
+         hx-swap="innerHTML"></div>
+
     <!-- Stories -->
     <div class="mb-6">
         <h2 class="text-sm font-medium text-base-content/60 mb-2">Stories</h2>

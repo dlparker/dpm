@@ -186,16 +186,6 @@ class Review:
         return self.report.package_id
 
 
-def _owner_label(db: ModelDB, c: CriterionRecord) -> str:
-    if c.task_id is not None:
-        task = db.get_task_by_id(c.task_id)
-        return f"T{c.task_id} {task.name}" if task else f"T{c.task_id}"
-    if c.phase_id is not None:
-        phase = db.get_phase_by_id(c.phase_id)
-        return f"S{c.phase_id} {phase.name}" if phase else f"S{c.phase_id}"
-    return f"project {c.project_id}"
-
-
 def review_report(db: ModelDB, report: ParsedReport) -> Review:
     sw = db.sw_model_db
     log = get_package_log(db, report.package_id) if report.package_id else None
@@ -215,7 +205,7 @@ def review_report(db: ModelDB, report: ParsedReport) -> Review:
         if c is None:
             item.errors.append("no such criterion (deleted, or a made-up id)")
             continue
-        item.owner_label = _owner_label(db, c)
+        item.owner_label = sw.owner_label(c.owner_kind, c.owner_id)
         if entry.status is None:
             item.errors.append("status missing or not pass/fail/waived")
         elif entry.status == CriterionStatus.WAIVED and not entry.evidence:
@@ -230,6 +220,9 @@ def review_report(db: ModelDB, report: ParsedReport) -> Review:
             elif snapshot[entry.criterion_id] != c.text:
                 item.warnings.append("criterion was reworded after export; "
                                      "the model checked the old wording")
+        if c.is_deferred:
+            item.warnings.append(f"deferred ({c.deferrals[-1].reason}); "
+                                 "it was not expected to be testable yet")
         if c.status != CriterionStatus.PENDING and c.verified_by \
                 and not c.verified_by.startswith("llm:"):
             item.warnings.append(f"would replace {c.status} recorded by {c.verified_by}")

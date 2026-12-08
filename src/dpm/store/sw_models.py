@@ -104,6 +104,25 @@ class Criterion(SQLModel, table=True):
     project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
 
 
+class CriterionDeferral(SQLModel, table=True):
+    """One hop of a deferred criterion: it was still true that the item had to
+    satisfy it, but it could not be checked yet, so it moved to another owner
+    (up to the parent, or sideways to another story). Owners are recorded as
+    kind ('task', 'phase', 'project') plus id, with the owner's name at the time
+    so the history reads correctly even after the source is deleted."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    criterion_id: int = Field(foreign_key="criterion.id", index=True)
+    from_kind: str
+    from_id: int
+    from_name: str
+    to_kind: str
+    to_id: int
+    to_name: str
+    reason: str
+    deferred_by: Optional[str] = None
+    deferred_time: NaiveDatetime = Field(default_factory=datetime.now)
+
+
 class WorkPackageLog(SQLModel, table=True):
     """A work package exported for an LLM worker, kept so a returned report can be
     checked against what the model actually saw."""

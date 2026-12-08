@@ -85,6 +85,8 @@ def _criteria_lines(criteria: list[CriterionRecord]) -> list[str]:
         if c.status != CriterionStatus.PENDING:
             details = [str(d) for d in (c.status, c.method, c.evidence) if d]
             line += f"  \n  _currently {' / '.join(details)}_"
+        if c.is_deferred:
+            line += f"  \n  _deferred, not testable yet ({c.deferrals[-1].reason}); do not attempt or report it_"
         lines.append(line)
     return lines
 
@@ -285,6 +287,8 @@ class _Builder:
                  "- Do not invent requirements. If a criterion is ambiguous or seems wrong, "
                  "say so under Questions instead of guessing.",
                  "- Acceptance criteria are fixed; do not reword them.",
+                 "- Criteria marked _deferred_ are still required but can't be checked yet "
+                 "(they wait on later work). Do not attempt or report them.",
                  "- Legend: [ ] pending, [x] pass, [!] fail, [~] waived.",
                  "",
                  "## Report format", "",
