@@ -1,0 +1,12 @@
+{# Colour-blind-safe status colours (Okabe-Ito palette). daisyUI's default
+   success green and error red are hard to tell apart with red/green colour
+   vision deficiency, so success is blue and error is vermillion. These
+   override the daisyUI 4 theme variables (oklch "L C H") for DPM pages. #}
+<style>
+  :root, [data-theme] {
+    --su: 53.19% 0.131 244;     /* #0072B2 blue: pass, Done, success */
+    --suc: 100% 0 0;            /* white text on it */
+    --er: 62.13% 0.170 47.5;    /* #D55E00 vermillion: fail, error */
+    --erc: 0% 0 0;
+  }
+</style>
