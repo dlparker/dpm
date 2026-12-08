@@ -75,3 +75,25 @@ def test_edit_page_and_modal_keep_done_blocker_and_refuse_loops(full_app_create)
     assert blockers(db, a.task_id) == [done.task_id]
     client.post(f"/{d}/task/{a.task_id}/edit", data=form)
     assert blockers(db, a.task_id) == []
+
+
+def test_edit_modal_stays_open_with_edits_on_error(full_app_create):  # noqa: F811
+    client, db, d, project, phase, a, b, done = setup(full_app_create)
+    db.get_task_by_id(b.task_id).add_blocker(db.get_task_by_id(a.task_id))      # b waits on a
+    url = f"/{d}/task/{a.task_id}/edit-modal"
+    form = {"name": "Map v2", "status": "Doing", "description": "edited text",
+            "project_id": str(project.project_id), "phase_id": str(phase.phase_id)}
+
+    res = client.post(url, data={**form, "blocker_ids": [str(b.task_id)]})
+    assert "close-modal" not in res.headers.get("hx-trigger", "")
+    assert 'id="modal-phase_id"' in res.text or "Edit Task" in res.text        # the form again
+    assert "would make a loop" in res.text
+    assert 'value="Map v2"' in res.text and "edited text" in res.text          # user's edits kept
+    assert re.search(r'<option value="Doing"\s+selected', res.text)
+    assert re.search(r'name="blocker_ids" value="%d"\s+class="checkbox checkbox-sm"\s+checked'
+                     % b.task_id, res.text)                                    # choice kept
+
+    # a save the store refuses (bad status) also re-renders the form with the reason
+    res = client.post(url, data={**form, "status": "Blocked"})
+    assert "Edit Task" in res.text and "Nothing was saved" in res.text
+    assert db.get_task_by_id(a.task_id).name == "Map"

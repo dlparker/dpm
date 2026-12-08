@@ -1,6 +1,9 @@
 <dialog id="task-edit-modal" class="modal modal-open">
     <div class="modal-box max-w-2xl">
         <h3 class="font-bold text-lg mb-4">Edit Task</h3>
+        {% if form_error %}
+        <div class="alert alert-error mb-4 text-sm"><span>{{ form_error }}</span></div>
+        {% endif %}
 
         <form hx-post="{{ url_for('pm:task-edit-modal-submit', domain=domain, task_id=task.task_id) }}"
               hx-target="#edit-modal-container"

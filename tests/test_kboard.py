@@ -534,7 +534,7 @@ def test_phases_options_bad_project(full_app_create):
 # ====================================================================
 
 def test_edit_modal_save_error(full_app_create):
-    """POST edit-modal returns error when save fails due to name conflict."""
+    """POST edit-modal with a name conflict keeps the modal open with the reason."""
     setup = full_app_create
     db: ModelDB = setup['db']
     domain = setup['domain_name']
@@ -559,7 +559,10 @@ def test_edit_modal_save_error(full_app_create):
             'phase_id': str(phase.phase_id),
         })
     assert resp.status_code == 200
-    assert "Failed to update task" in resp.text
+    assert "close-modal" not in resp.headers.get("hx-trigger", "")
+    assert "Already have a task named ed_task_b. Nothing was saved." in resp.text
+    assert 'id="task-edit-modal"' in resp.text and 'value="ed_task_b"' in resp.text
+    assert db.get_task_by_id(task_a.task_id).name == "ed_task_a"
 
 
 def test_card_shows_blocked_badge_from_blockers(full_app_create):

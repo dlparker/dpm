@@ -28,6 +28,23 @@ class PMDBKanbanRouter:
     def _get_db(self, domain: str) -> ModelDB:
         return self.dpm_manager.get_db_for_domain(domain)
 
+    def _edit_modal(self, request: Request, domain: str, db: ModelDB, task: TaskRecord,
+                    blocker_ids: list[int], error: str | None = None) -> Response:
+        """The task edit modal, showing `task`'s (possibly unsaved) values. With an
+        error it re-renders in place, keeping the user's edits."""
+        current_project = db.get_project_by_id(task.project_id)
+        context = {
+            "request": request,
+            "domain": domain,
+            "task": task,
+            "projects": db.get_projects(),
+            "phases": current_project.get_phases() if current_project else [],
+            "blocker_options": blocker_options(db, task.task_id),
+            "blocker_ids": blocker_ids,
+            "form_error": error,
+        }
+        return self.templates.TemplateResponse("pm_task_edit_modal.html", context)
+
     def become_router(self) -> APIRouter:
         router = APIRouter()
 
@@ -203,20 +220,7 @@ class PMDBKanbanRouter:
                 raise HTTPException(status_code=404, detail="Task not found")
             self.dpm_manager.set_last_task(domain, task)
 
-            projects = db.get_projects()
-            current_project = db.get_project_by_id(task.project_id)
-            phases = current_project.get_phases() if current_project else []
-
-            context = {
-                "request": request,
-                "domain": domain,
-                "task": task,
-                "projects": projects,
-                "phases": phases,
-                "blocker_options": blocker_options(db, task_id),
-                "blocker_ids": current_blocker_ids(task),
-            }
-            return self.templates.TemplateResponse("pm_task_edit_modal.html", context)
+            return self._edit_modal(request, domain, db, task, current_blocker_ids(task))
 
         @router.post("/{domain}/task/{task_id}/edit-modal", response_class=HTMLResponse, name="pm:task-edit-modal-submit")
         async def pm_task_edit_modal_submit(
@@ -247,17 +251,20 @@ class PMDBKanbanRouter:
 
             # Parse blocker IDs
             new_blocker_ids = parse_blocker_ids(await request.form())
+
+            # Apply the edits to the record (not yet saved) so that if the save is
+            # refused, the modal re-renders showing what the user entered
+            task.name = name
+            task.status = status
+            task.description = description if description else None
+            task.project_id = project_id_int
+            task.phase_id = phase_id_int
+
             loop = blocker_loop_message(db, task, new_blocker_ids)
             if loop:
-                return self.templates.TemplateResponse(
-                    "pm_kanban_message.html", {"request": request, "success": False, "message": loop})
+                return self._edit_modal(request, domain, db, task, new_blocker_ids, error=loop)
 
             try:
-                task.name = name
-                task.status = status
-                task.description = description if description else None
-                task.project_id = project_id_int
-                task.phase_id = phase_id_int
                 task.save()
 
                 set_blockers(db, task, new_blocker_ids)
@@ -268,12 +275,8 @@ class PMDBKanbanRouter:
                 return response
             except Exception as e:
                 logger.exception("Failed to update task")
-                context = {
-                    "request": request,
-                    "success": False,
-                    "message": f"Failed to update task: {str(e)}"
-                }
-                return self.templates.TemplateResponse("pm_kanban_message.html", context)
+                return self._edit_modal(request, domain, db, task, new_blocker_ids,
+                                        error=f"{e}. Nothing was saved.")
 
         @router.post("/{domain}/task/{task_id}/delete-board", response_class=HTMLResponse, name="pm:task-delete-board")
         async def pm_task_delete_board(request: Request, domain: str, task_id: int) -> Response:
