@@ -93,6 +93,10 @@ def test_sw_board_columns_unfiltered(sw_kanban_app):
     assert "Task1" in response.text
     assert "Task2" in response.text
     assert "DirectTask" in response.text
+    # each card links to its task detail page in a new tab
+    link = f"/sw/{d}/task/{sw_kanban_app['task1'].swtask_id}"
+    assert link in response.text and 'target="_blank"' in response.text
+    assert client.get(link).status_code == 200
 
 
 def test_sw_board_columns_epic_filtered(sw_kanban_app):

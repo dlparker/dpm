@@ -206,6 +206,10 @@ def test_board_columns_all_tasks(full_app_create):
     assert "todo_task" in resp.text
     assert "doing_task" in resp.text
     assert "done_task" in resp.text
+    # each card links to its task detail page in a new tab
+    link = f"/{domain}/task/{done.task_id}"
+    assert link in resp.text and 'target="_blank"' in resp.text
+    assert client.get(link).status_code == 200
 
 
 def test_board_columns_project_filter(full_app_create):
