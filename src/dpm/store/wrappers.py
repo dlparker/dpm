@@ -992,6 +992,12 @@ class ModelDB:
                 phase.position = position
                 phase.save_time = datetime.now()
                 session.add(phase)
+                # a phase's tasks belong to its project, so they move with it
+                for task in session.exec(select(Task).where(Task.phase_id == phase_id,
+                                                            Task.project_id != project_id)).all():
+                    task.project_id = project_id
+                    task.save_time = datetime.now()
+                    session.add(task)
                 session.commit()
                 session.refresh(phase)
                 return PhaseRecord(self, phase, follows_id)

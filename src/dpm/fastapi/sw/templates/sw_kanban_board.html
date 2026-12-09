@@ -254,6 +254,14 @@
         refreshBoard();
     });
 
+    // A move the server failed on: say so and redraw, so the card doesn't sit in a column it never reached
+    document.body.addEventListener('htmx:responseError', function(evt) {
+        if (evt.detail.requestConfig && evt.detail.requestConfig.path === moveTaskUrl) {
+            showMessage(false, 'Move failed: server error (' + evt.detail.xhr.status + '). The task was not moved.');
+            refreshBoard();
+        }
+    });
+
     // Close modal event
     document.body.addEventListener('close-modal', function(evt) {
         closeModal();

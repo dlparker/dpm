@@ -406,8 +406,9 @@ class SWModelDB:
     LEGACY_TASK_STATUS = {'Todo': 'ToDo', 'InProgress': 'Doing', 'Blocked': 'ToDo'}
 
     def migrate(self):
-        """Fix existing databases: add columns create_all() won't add, and rewrite
-        legacy task status values. Runs on every ModelDB.open()."""
+        """Fix existing databases: add columns create_all() won't add, rewrite
+        legacy task status values, and put tasks in their story's project.
+        Runs on every ModelDB.open()."""
         with self.model_db.engine.connect() as conn: # type: ignore
             cols = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(story)")]
             if "status" not in cols:
@@ -417,6 +418,13 @@ class SWModelDB:
             for old, new in self.LEGACY_TASK_STATUS.items():
                 result = conn.exec_driver_sql("UPDATE task SET status = ? WHERE status = ?", (new, old))
                 changed += result.rowcount
+            # stories moved to another epic used to leave their tasks in the old
+            # project, which made those tasks unsaveable
+            result = conn.exec_driver_sql(
+                "UPDATE task SET project_id = (SELECT project_id FROM phase WHERE phase.id = task.phase_id) "
+                "WHERE phase_id IS NOT NULL AND project_id != "
+                "(SELECT project_id FROM phase WHERE phase.id = task.phase_id)")
+            changed += result.rowcount
             if changed:
                 conn.commit()
 
