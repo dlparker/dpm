@@ -148,7 +148,7 @@ def test_exports_and_review_mark_deferred(tree):
     c = task.add_criterion("range proportional to caliber")
     c.defer("needs a second caliber")
 
-    md = phase_criteria_markdown(db, "TestDomain", story.phase_id)
+    md = phase_criteria_markdown(db, story.phase_id)
     assert md and "deferred, not testable yet (needs a second caliber)" in md
 
     wp = export_work_package(db, "TestDomain", WorkPackageSpec(task_ids=[task.task_id]))

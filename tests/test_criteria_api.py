@@ -198,12 +198,18 @@ def test_markdown_export(app_setup):
     assert f"- [x] C{c2['criterion_id']} (pass): alert shown" in md
     assert "_manual / human_" in md
     assert "story S" in md and "end to end works" in md
-    assert f"/api/{s['domain']}/criteria/<id>/verify" in md
+    assert "/api/" not in md and "POST" not in md
+    assert "Legend:" in md
 
     md = c.get(url(s, f"/phases/{pid}/criteria.md")).text
     assert f"# Story S{pid}: story1" in md
     assert "end to end works" in md
-    assert f"- T{tid} (ToDo): task1" in md
+    # each task is included in full so the story export can be the prompt
+    assert f"### T{tid}: task1" in md
+    assert "reject overdrafts" in md
+    assert "#### Acceptance criteria for this task" in md
+    assert "negative balance rejects txn" in md and "alert shown" in md
+    assert "/api/" not in md and "POST" not in md
 
     # task with no criteria and no story
     plain = s['db'].add_task("plain", project_id=s['epic'].project_id)

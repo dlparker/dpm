@@ -116,9 +116,9 @@ class SWCriteriaRouter:
             db = self.dpm_manager.get_db_for_domain(domain)
             self._get_owner(db.sw_model_db, owner_type, owner_id)
             if owner_type == "task":
-                md = task_criteria_markdown(db, domain, owner_id)
+                md = task_criteria_markdown(db, owner_id)
             else:
-                md = phase_criteria_markdown(db, domain, owner_id)
+                md = phase_criteria_markdown(db, owner_id)
             return PlainTextResponse(md)
 
         @router.post("/{domain}/criteria/{owner_type}/{owner_id}",

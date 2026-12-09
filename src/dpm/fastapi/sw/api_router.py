@@ -253,13 +253,13 @@ class SWAPIService:
     # ========================================================================
 
     async def task_criteria_markdown(self, domain: str, task_id: int):
-        md = task_criteria_markdown(self._get_db(domain), domain, task_id)
+        md = task_criteria_markdown(self._get_db(domain), task_id)
         if md is None:
             raise HTTPException(status_code=404, detail="Task not found")
         return md
 
     async def phase_criteria_markdown(self, domain: str, phase_id: int):
-        md = phase_criteria_markdown(self._get_db(domain), domain, phase_id)
+        md = phase_criteria_markdown(self._get_db(domain), phase_id)
         if md is None:
             raise HTTPException(status_code=404, detail="Phase not found")
         return md
